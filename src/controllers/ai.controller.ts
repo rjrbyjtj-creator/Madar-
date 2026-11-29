@@ -913,7 +913,7 @@ async function buildStudentProfileContext(
     personalExamHistory: (history.exams ?? []).slice(-20),
     notes: (history.notes ?? []).slice(-10),
   } : null;
-  const advisorRecords = (advisorMemory?.records ?? []).slice(-60).map((record: Record<string, unknown>) => ({
+  const advisorRecords = (advisorMemory?.records ?? []).slice(-60).map((record) => ({
     type: record.type, date: record.date, subject: record.subject, title: record.title,
     topic: record.topic, provider: record.provider, dueDate: record.dueDate,
     status: record.status, watchedMinutes: record.watchedMinutes, totalMinutes: record.totalMinutes,
