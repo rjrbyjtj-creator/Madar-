@@ -1,6 +1,7 @@
 import express, { Router } from "express";
 import {
   chatWithAI,
+  getAdvisorConversation,
   getAIJob,
   uploadChatDocument,
   getChatAttachment,
@@ -26,6 +27,7 @@ aiRouter.get("/coarena/models", requireAuth, getCoarenaModels);
 aiRouter.get("/attachments/:id", requireAuth, getChatAttachment);
 aiRouter.get("/jobs/:id", requireAuth, getAIJob);
 aiRouter.get("/conversations", requireAuth, listConversations);
+aiRouter.get("/advisor/conversation", requireAuth, getAdvisorConversation);
 aiRouter.get("/conversations/:id", requireAuth, getConversation);
 aiRouter.delete("/conversations/:id", requireAuth, deleteConversation);
 aiRouter.post("/conversations/:id/title", requireAuth, renameConversation);
