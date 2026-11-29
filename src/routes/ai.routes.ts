@@ -17,6 +17,7 @@ import { renderExamPaper } from "../controllers/exam-paper.controller.js";
 import { getAIModelStatus, getCoarenaModels } from "../controllers/ai-model-status.controller.js";
 import { createLiveToken, saveVoiceTurn } from "../controllers/live.controller.js";
 import { requireAuth } from "../middlewares/auth.js";
+import { getAdvisorRecords, createAdvisorRecord } from "../controllers/advisor-memory.controller.js";
 import { aiChatLimiter, aiSpeechLimiter, aiLiveTokenLimiter, aiVoiceTurnLimiter } from "../middlewares/rateLimit.js";
 
 export const aiRouter = Router();
@@ -28,6 +29,8 @@ aiRouter.get("/attachments/:id", requireAuth, getChatAttachment);
 aiRouter.get("/jobs/:id", requireAuth, getAIJob);
 aiRouter.get("/conversations", requireAuth, listConversations);
 aiRouter.get("/advisor/conversation", requireAuth, getAdvisorConversation);
+aiRouter.get("/advisor/records", requireAuth, getAdvisorRecords);
+aiRouter.post("/advisor/records", requireAuth, aiChatLimiter, createAdvisorRecord);
 aiRouter.get("/conversations/:id", requireAuth, getConversation);
 aiRouter.delete("/conversations/:id", requireAuth, deleteConversation);
 aiRouter.post("/conversations/:id/title", requireAuth, renameConversation);
