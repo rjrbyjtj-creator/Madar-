@@ -5,7 +5,7 @@ const { Schema, model } = mongoose;
 const advisorRecordSchema = new Schema({
   id: { type: String, required: true, trim: true, maxlength: 64 },
   type: { type: String, enum: ["video", "task", "grade", "mock"], required: true },
-  date: { type: String, required: true, match: /^\\d{4}-\\d{2}-\\d{2}$/ },
+  date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
   subject: { type: String, trim: true, maxlength: 60, default: "" },
   title: { type: String, trim: true, maxlength: 160, default: "" },
   topic: { type: String, trim: true, maxlength: 100, default: "" },
