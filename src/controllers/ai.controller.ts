@@ -992,7 +992,7 @@ export async function uploadChatDocument(req: Request, res: Response): Promise<v
     if (!mongoose.isValidObjectId(requestedId)) {
       throw new AppError(400, "INVALID_CONVERSATION_ID", "شناسه گفتگو معتبر نیست.");
     }
-    conversation = await Conversation.findOne({ _id: requestedId, user: user._id }).select("_id title messages documents");
+    conversation = await Conversation.findOne({ _id: requestedId, user: user._id }).select("_id title isAdvisor messages documents");
     if (!conversation) throw new AppError(404, "CONVERSATION_NOT_FOUND", "این گفتگو پیدا نشد.");
   } else {
     conversation = new Conversation({
@@ -1502,10 +1502,20 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   }
 }
 
+export async function getAdvisorConversation(_req: Request, res: Response): Promise<void> {
+  const user = res.locals.user as AuthUser;
+  const conversation = await Conversation.findOneAndUpdate(
+    { user: user._id, isAdvisor: true },
+    { $setOnInsert: { user: user._id, isAdvisor: true, isPinned: true, title: "مشاور تحصیلی من", messages: [], documents: [] } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  ).select("_id title isPinned isAdvisor createdAt updatedAt").lean();
+  if (!conversation) throw new AppError(500, "ADVISOR_CONVERSATION_UNAVAILABLE", "گفتگوی مشاور تحصیلی در دسترس نیست.");
+  res.json({ ok: true, conversation });
+}
 export async function listConversations(_req: Request, res: Response): Promise<void> {
   const user = res.locals.user as AuthUser;
   const conversations = await Conversation.find({ user: user._id })
-    .select("_id title isPinned createdAt updatedAt")
+    .select("_id title isPinned isAdvisor createdAt updatedAt")
     .sort({ isPinned: -1, updatedAt: -1 })
     .limit(100)
     .lean();
@@ -1560,7 +1570,9 @@ export async function deleteConversation(req: Request, res: Response): Promise<v
   if (!mongoose.isValidObjectId(id)) {
     throw new AppError(400, "INVALID_CONVERSATION_ID", "شناسه گفتگو معتبر نیست.");
   }
-  const deleted = await Conversation.findOneAndDelete({ _id: id, user: user._id });
+  const existing = await Conversation.findOne({ _id: id, user: user._id }).select("isAdvisor").lean();
+  if (existing?.isAdvisor) throw new AppError(403, "ADVISOR_CONVERSATION_PROTECTED", "گفتگوی مشاور تحصیلی دائمی است و قابل حذف نیست.");
+  const deleted = await Conversation.findOneAndDelete({ _id: id, user: user._id, isAdvisor: { $ne: true } });
   if (!deleted) throw new AppError(404, "CONVERSATION_NOT_FOUND", "این گفتگو پیدا نشد.");
   res.json({ ok: true });
 }
