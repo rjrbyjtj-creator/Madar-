@@ -15,7 +15,7 @@ function student(res: Response): AuthUser {
 }
 
 const common = {
-  date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   note: z.string().trim().max(1000).optional().default(""),
 };
 const recordSchema = z.discriminatedUnion("type", [
@@ -40,7 +40,7 @@ const recordSchema = z.discriminatedUnion("type", [
     subject: z.string().trim().min(1).max(60),
     title: z.string().trim().min(1).max(160),
     date: common.date,
-    dueDate: z.string().regex(/^$|^\\d{4}-\\d{2}-\\d{2}$/).optional().default(""),
+    dueDate: z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/).optional().default(""),
     status: z.enum(["pending", "in_progress", "completed"]),
     note: common.note,
   }),
