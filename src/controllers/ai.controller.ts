@@ -605,13 +605,17 @@ async function generateExamInStages(
         // Reconcile the total across all questions, then mirror each changed score
         // in the final printed subpart mark so the visible rubric stays consistent.
         const markPattern = /\(?\s*([0-9۰-۹٠-٩]+(?:[٫.,/][0-9۰-۹٠-٩]+)?)\s*(?:نمره|امتیاز)\s*\)?/g;
+        // Every question with a numeric score participates in total reconciliation.
+        // Requiring text here can exclude otherwise valid scored questions and make
+        // a mathematically feasible reduction appear impossible.
         const eligible = candidateQuestions
           .map((question, index) => ({ question: question as Record<string, unknown>, index }))
-          .filter(({ question }) =>
+          .filter(({ question, index }) =>
             Boolean(question) &&
             typeof question === "object" &&
             !Array.isArray(question) &&
-            typeof question.text === "string"
+            Number.isFinite(currentUnits[index]) &&
+            currentUnits[index] > 0
           );
         if (!eligible.length) {
           throw new Error("هیچ سؤال معتبری برای تطبیق بارم کل پیدا نشد.");
@@ -633,7 +637,14 @@ async function generateExamInStages(
               currentUnits[b.index] - currentUnits[a.index] || a.index - b.index
             )[0];
           if (!next) {
-            throw new Error("کاهش بارم تا نمره کل درخواستی بدون صفر شدن بارم یک سؤال ممکن نیست.");
+            console.error("[EXAM_PIPELINE] score reduction capacity exhausted", {
+              requestedTotalScore,
+              generatedTotalScore: currentUnits.reduce((total, units) => total + units, 0) / 4,
+              minimumTotalScore: eligible.length / 4,
+              questionCount: candidateQuestions.length,
+              eligibleQuestionCount: eligible.length,
+            });
+            throw new Error("ظرفیت کاهش بارم سؤال‌های قابل اصلاح کافی نیست؛ آزمون بدون تغییر بارم تحویل داده نشد.");
           }
           currentUnits[next.index] -= 1;
           delta += 1;
@@ -644,7 +655,8 @@ async function generateExamInStages(
           question.score = currentUnits[index] / 4;
           if (changeUnits === 0) continue;
 
-          const questionText = question.text as string;
+          if (typeof question.text !== "string") continue;
+          const questionText = question.text;
           const printedMarks = [...questionText.matchAll(markPattern)];
           if (!printedMarks.length) continue;
 
