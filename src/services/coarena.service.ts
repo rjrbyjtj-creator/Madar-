@@ -127,7 +127,7 @@ export async function generateCoarenaReply(messages: CoarenaMessage[], modelId: 
             ...normalized.slice(-8).map((item) => ({ role: item.role === "model" ? "assistant" : "user", content: item.content })),
           ],
           temperature: examMode ? 0.25 : 0.6,
-          max_tokens: examMode ? 8192 : 2048,
+          max_tokens: examMode ? 16384 : 2048,
         }),
         signal: AbortSignal.timeout(timeoutMs),
       });
