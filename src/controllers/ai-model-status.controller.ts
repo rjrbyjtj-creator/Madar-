@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { GEMINI_MODEL_IDS } from "../services/gemini.service.js";
-import { GROQ_MODEL_IDS } from "../services/groq.service.js";
+import { GROQ_MODEL_IDS, getGroqApiKeys } from "../services/groq.service.js";
 import { OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
 import { HUGGINGFACE_MODEL_IDS } from "../services/huggingface.service.js";
@@ -59,9 +59,17 @@ export async function getAIModelStatus(_req: Request, res: Response): Promise<vo
       const result = await probe(url.toString());
       return { ...result, quota: quotaHeaders(result.response.headers) };
     }}),
-    inspectProvider({ id: "groq", name: "Groq", configured: Boolean(env.GROQ_API_KEY), models: GROQ_MODEL_IDS, check: async () => {
-      const result = await probe("https://api.groq.com/openai/v1/models", { Authorization: "Bearer " + env.GROQ_API_KEY });
-      return { ...result, quota: quotaHeaders(result.response.headers) };
+    inspectProvider({ id: "groq", name: "Groq", configured: getGroqApiKeys().length > 0, models: GROQ_MODEL_IDS, check: async () => {
+      const keys = getGroqApiKeys();
+      let lastResult: Awaited<ReturnType<typeof probe>> | undefined;
+      for (const key of keys) {
+        const result = await probe("https://api.groq.com/openai/v1/models", { Authorization: "Bearer " + key });
+        lastResult = result;
+        if (result.response.ok) return { ...result, quota: quotaHeaders(result.response.headers), message: "اتصال با یکی از حساب‌های Groq برقرار است (" + keys.length + " کلید تنظیم‌شده)." };
+        if (![401, 403, 429].includes(result.response.status)) break;
+      }
+      if (!lastResult) throw new Error("No Groq keys configured");
+      return { ...lastResult, quota: quotaHeaders(lastResult.response.headers), message: "هیچ‌یک از کلیدهای Groq در بررسی اتصال پاسخ موفق ندادند." };
     }}),
     inspectProvider({ id: "openrouter", name: "OpenRouter", configured: Boolean(env.OPENROUTER_API_KEY), models: OPENROUTER_MODEL_IDS, check: async () => {
       const result = await probe("https://openrouter.ai/api/v1/key", { Authorization: "Bearer " + env.OPENROUTER_API_KEY });
