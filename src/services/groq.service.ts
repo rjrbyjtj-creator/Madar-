@@ -55,43 +55,98 @@ function errorText(error: unknown): string {
     .slice(0, 500);
 }
 
+export function getGroqApiKeys(): string[] {
+  return [
+    env.GROQ_API_KEY,
+    env.GROQ_API_KEY_2,
+    env.GROQ_API_KEY_3,
+    env.GROQ_API_KEY_4,
+    env.GROQ_API_KEY_5,
+    env.GROQ_API_KEY_6,
+  ].map((key) => key.trim()).filter(Boolean).filter((key, index, all) => all.indexOf(key) === index);
+}
+
+// Round-robin across independent Groq accounts. A 429/TPM limit on one account
+// must not prevent the request from being attempted with the remaining accounts.
+let nextGroqKeyIndex = 0;
+function getNextGroqKeyOrder(keys: string[]): string[] {
+  const start = nextGroqKeyIndex % keys.length;
+  nextGroqKeyIndex = (nextGroqKeyIndex + 1) % keys.length;
+  return [...keys.slice(start), ...keys.slice(0, start)];
+}
+
 async function requestGroqWithFallback(
   modelId: typeof GROQ_MODEL_IDS[number],
   payload: Record<string, unknown>,
   deadlineAt?: number,
 ): Promise<Awaited<ReturnType<typeof fetch>>> {
+  const keys = getGroqApiKeys();
+  if (!keys.length) throw new AppError(503, "GROQ_NOT_CONFIGURED", "کلید سرویس Groq روی سرور تنظیم نشده است.");
+
   const fallbackModel = modelId === "openai/gpt-oss-120b"
     ? "openai/gpt-oss-20b"
     : "openai/gpt-oss-120b";
-  const candidates = [modelId, fallbackModel] as const;
-  let lastError: unknown;
-  for (let index = 0; index < candidates.length; index += 1) {
-    try {
+  const models = [modelId, fallbackModel] as const;
+  const keyOrder = getNextGroqKeyOrder(keys);
+  let lastResponse: Response | undefined;
+
+  for (const [keyIndex, apiKey] of keyOrder.entries()) {
+    for (const [modelIndex, candidateModel] of models.entries()) {
       const timeoutMs = deadlineAt ? Math.min(600_000, deadlineAt - Date.now()) : 45_000;
       if (timeoutMs <= 0) throw new AppError(504, "GROQ_TIMEOUT", "مهلت ساخت آزمون به پایان رسید.");
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + env.GROQ_API_KEY,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ...payload, model: candidates[index] }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (response.ok || ![429, 500, 502, 503, 504].includes(response.status) || index === candidates.length - 1) {
-        return response;
+
+      let response: Response;
+      try {
+        response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ...payload, model: candidateModel }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        console.warn("[AI] Groq connection attempt failed", {
+          keyNumber: keyIndex + 1,
+          totalKeys: keyOrder.length,
+          model: candidateModel,
+        });
+        if (keyIndex === keyOrder.length - 1 && modelIndex === models.length - 1) throw error;
+        continue;
       }
-      console.warn("[AI] Groq model temporarily unavailable; trying fallback:", candidates[index], response.status);
-    } catch (error) {
-      lastError = error;
-      if (index === candidates.length - 1) throw error;
-      console.warn("[AI] Groq request failed; trying fallback:", candidates[index]);
+
+      if (response.ok) return response;
+      lastResponse = response;
+      const errorBody = await response.text();
+      const retryable = [401, 403, 429, 500, 502, 503, 504].includes(response.status);
+      const modelFallbackEligible = [400, 404, 422].includes(response.status) && modelIndex === 0;
+
+      console.warn("[AI] Groq key/model attempt failed", {
+        keyNumber: keyIndex + 1,
+        totalKeys: keyOrder.length,
+        model: candidateModel,
+        status: response.status,
+        retrying: retryable || modelFallbackEligible,
+        error: errorBody.slice(0, 220).replace(/Bearer\\s+[^\\s"]+/gi, "Bearer [REDACTED]"),
+      });
+
+      // Invalid model on one account: try the alternate model on that same account.
+      if (modelFallbackEligible) continue;
+      // Auth, rate, TPM and transient provider errors: move to the next independent account.
+      if (retryable) break;
+      // Other client errors are not fixed by rotating credentials.
+      return new Response(errorBody, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     }
   }
-  if (lastError) throw lastError;
-  throw new Error("Groq fallback exhausted");
-}
 
+  if (lastResponse) return lastResponse;
+  throw new AppError(502, "GROQ_PROVIDER_ERROR", "تمام تلاش‌ها برای اتصال به حساب‌های Groq ناموفق بود.");
+}
 function toolDefinitions() {
   return plannerToolDeclarations.map((tool) => ({
     type: "function" as const,
@@ -120,7 +175,7 @@ export async function generateGroqReply(
   },
   modelId: typeof GROQ_MODEL_IDS[number] = env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number],
 ): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
-  if (!env.GROQ_API_KEY) {
+  if (!getGroqApiKeys().length) {
     throw new AppError(503, "GROQ_NOT_CONFIGURED", "کلید سرویس Groq روی سرور تنظیم نشده است.");
   }
 
