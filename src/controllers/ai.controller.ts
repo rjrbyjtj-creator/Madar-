@@ -108,20 +108,35 @@ function getRequestedExamQuestionCount(message: string, previousUserMessages = "
   const normalizeDigits = (value: string) => normalizeExamIntentText(value)
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632));
-  const countPattern = /(?:تعداد\s*)?(\d{1,2}|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|نوزده|بیست)\s*(?:تا\s*)?(?:سوال|سؤال|پرسش)/i;
   const candidates = [message, ...previousUserMessages.split("\n").reverse()];
-  const match = candidates.map((candidate) => normalizeDigits(candidate).match(countPattern)).find(Boolean);
-  if (!match) return 12;
-  const words: Record<string, number> = {
+  const wordNumbers: Record<string, number> = {
     "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6,
     "هفت": 7, "هشت": 8, "نه": 9, "ده": 10, "یازده": 11, "دوازده": 12,
     "سیزده": 13, "چهارده": 14, "پانزده": 15, "شانزده": 16, "هفده": 17,
     "هجده": 18, "نوزده": 19, "بیست": 20,
   };
-  const parsed = Number(match[1]) || words[match[1]];
+  const toNumber = (raw: string) => Number(raw) || wordNumbers[raw] || 0;
+
+  // A request may specify several question types separately (e.g. 10 MCQ +
+  // 10 fill-in + 10 word-ordering). Sum those groups instead of reading only
+  // the first occurrence of "10 questions" and mistakenly expecting 10 total.
+  for (const candidate of candidates) {
+    const normalized = normalizeDigits(candidate);
+    const groupPattern = /(?:تعداد\s*)?(\d{1,2}|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|نوزده|بیست)\s*(?:تا\s*)?(?:سوال(?:\s*(?:تستی|چهارگزینه.?ای|جای\s*خالی|مرتب\s*کردن|تشریحی))?|سؤال(?:\s*(?:تستی|چهارگزینه.?ای|جای\s*خالی|مرتب\s*کردن|تشریحی))?|پرسش|تستی|چهارگزینه.?ای|پر\s*کردن\s*(?:جای\s*خالی)?|جای\s*خالی|مرتب\s*کردن|چیدن\s*کلمات)/giu;
+    const groups = [...normalized.matchAll(groupPattern)];
+    const typedGroups = groups.filter((match) => /تستی|چهارگزینه|پر\s*کردن|جای\s*خالی|مرتب\s*کردن|چیدن\s*کلمات/i.test(match[0]));
+    if (typedGroups.length >= 2) {
+      const total = typedGroups.reduce((sum, match) => sum + toNumber(match[1]), 0);
+      if (total >= 1 && total <= 30) return total;
+    }
+  }
+
+  const countPattern = /(?:تعداد\s*)?(\d{1,2}|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|نوزده|بیست)\s*(?:تا\s*)?(?:سوال|سؤال|پرسش)/i;
+  const match = candidates.map((candidate) => normalizeDigits(candidate).match(countPattern)).find(Boolean);
+  if (!match) return 12;
+  const parsed = toNumber(match[1]);
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 30 ? parsed : 12;
 }
-
 function getRequestedExamGrade(message: string, previousUserMessages = "", profileGrade?: string): string {
   const normalizeDigits = (value: string) => normalizeExamIntentText(value)
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -188,9 +203,15 @@ const generatedExamSchema = z.object({
         ? Math.max(1, Math.min(8, Math.floor(normalized)))
         : normalized;
     }, z.number().int().min(1).max(8)).optional(),
-    figureSpec: physicsDiagramSchema.optional(),
-    figureSvg: z.string().max(16000).optional(),
-    figureAlt: z.string().trim().max(180).optional(),
+    // Language and text-only exams may receive null or irrelevant diagram metadata
+    // from a model. Ignore invalid optional diagram payloads instead of rejecting
+    // the entire exam; only render diagrams that match a supported schema.
+    figureSpec: z.preprocess((value) => {
+      if (value == null) return undefined;
+      return physicsDiagramSchema.safeParse(value).success ? value : undefined;
+    }, physicsDiagramSchema.optional()),
+    figureSvg: z.preprocess((value) => value == null ? undefined : value, z.string().max(16000).optional()),
+    figureAlt: z.preprocess((value) => value == null ? undefined : value, z.string().trim().max(180).optional()),
   })).min(1).max(30),
   answerKey: z.array(z.object({
     number: examInteger(1, 30),
