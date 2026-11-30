@@ -117,7 +117,7 @@ async function requestGroqWithFallback(
       }
 
       if (response.ok) return response;
-      lastResponse = response;
+      lastResponse = response.clone();
       const errorBody = await response.text();
       const retryable = [401, 403, 429, 500, 502, 503, 504].includes(response.status);
       const modelFallbackEligible = [400, 404, 422].includes(response.status) && modelIndex === 0;
