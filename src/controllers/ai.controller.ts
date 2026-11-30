@@ -533,7 +533,7 @@ async function generateExamInStages(
     "نقشه تحلیل مرحله اول:\n" + analysis.text,
     "استاندارد قطعی نگارش ریاضی و فرمول‌ها: تمام عبارت‌های ریاضی را با LaTeX معتبر بنویس؛ برای فرمول درون‌خطی از \\( ... \\) و برای فرمول مستقل از \\[ ... \\] استفاده کن. ماتریس‌ها را الزاماً با کروشه مربعی و محیط \\begin{bmatrix} ... \\end{bmatrix} بنویس؛ از pmatrix و پرانتز گرد برای قاب ماتریس استفاده نکن. دترمینان را با vmatrix بنویس. برای دستگاه معادلات از aligned یا cases متناسب با ساختار استفاده کن. کسرها را با \\frac، رادیکال را با \\sqrt، توان و اندیس را با آکولادهای دقیق مانند x^{2} و a_{n} بنویس. نمادها و عملگرهای استاندارد را دقیق به‌کار ببر: \\times، \\cdot، \\div، \\leq، \\geq، \\neq، \\approx، \\in، \\notin، \\subseteq، \\cup، \\cap، \\emptyset، \\Rightarrow. بردار، زاویه، درجه، قدرمطلق، اندازه، مختصات و واحدها را با نماد درست و بدون جایگزینی تقریبی نمایش بده. اعداد اعشاری، علامت منفی، پرانتزهای داخل عبارت و جداکننده‌های ریاضی را دقیق و بدون جابه‌جایی بنویس. متن فارسی راست‌به‌چپ و فرمول‌ها چپ‌به‌راست باشند. هیچ فرمولی را صرفاً برای زیبایی تغییر نده و داده یا نماد جدید اختراع نکن. قبل از خروجی، توازن آکولادها، باز و بسته بودن محیط‌های LaTeX، نام محیط‌ها و تطابق نمادها با صورت سؤال را بررسی کن.",
     languageExamInstructions,
-    "تعداد سؤال‌های اصلی را دقیقاً " + requestedQuestionCount + " عدد بساز؛ نه کمتر و نه بیشتر. نمره کل آزمون دقیقاً " + requestedTotalScore + " است و مقدار totalScore و مجموع score تمام سؤال‌های اصلی باید دقیقاً همین عدد باشد. قبل از خروجی، بارم تک‌تک سؤال‌ها را جمع بزن و اختلاف را برطرف کن؛ هیچ گرد کردن یا تغییر مقیاس خودکار انجام نده. تعداد سؤال را با تعداد زیربخش‌ها اشتباه نگیر. تمام قواعد قالب JSON، بارم‌بندی، سطح پایه، استقلال سؤال‌ها و استاندارد علمی را رعایت کن. برای هر زیربخش بارم جداگانه را داخل متن همان زیربخش به شکل «(۰٫۲۵ نمره)» یا «(۰٫۵ نمره)» بنویس. جمع زیربخش‌ها باید دقیقاً با بارم سؤال اصلی برابر باشد.",
+    "تعداد سؤال‌های اصلی را دقیقاً " + requestedQuestionCount + " عدد بساز؛ نه کمتر و نه بیشتر. اگر تعداد بیشتر از ۲۰ است، آن را به‌عنوان سقف یا محدودیت مدل تلقی نکن؛ همه سؤال‌ها را با شماره‌گذاری پیوسته در همان آرایه questions تولید کن و هیچ سؤال را به علت طول خروجی حذف نکن. نمره کل آزمون دقیقاً " + requestedTotalScore + " است و مقدار totalScore و مجموع score تمام سؤال‌های اصلی باید دقیقاً همین عدد باشد. قبل از خروجی، بارم تک‌تک سؤال‌ها را جمع بزن و اختلاف را برطرف کن؛ هیچ گرد کردن یا تغییر مقیاس خودکار انجام نده. تعداد سؤال را با تعداد زیربخش‌ها اشتباه نگیر. تمام قواعد قالب JSON، بارم‌بندی، سطح پایه، استقلال سؤال‌ها و استاندارد علمی را رعایت کن. برای هر زیربخش بارم جداگانه را داخل متن همان زیربخش به شکل «(۰٫۲۵ نمره)» یا «(۰٫۵ نمره)» بنویس. جمع زیربخش‌ها باید دقیقاً با بارم سؤال اصلی برابر باشد.",
     answerKeyInstructions,
     "فقط JSON نهایی با ساختار تعیین‌شده برگردان؛ هیچ توضیح بیرون JSON ننویس."
   ].join("\n")), {
@@ -630,9 +630,43 @@ async function generateExamInStages(
           currentUnits[next.index] += 1;
           delta -= 1;
         }
+        // Track the actual reducible capacity of each question's printed rubric.
+        // Previously the loop selected the highest-scoring question even when its
+        // visible subpart marks could no longer be reduced, causing a false
+        // "cannot reduce without zeroing a mark" failure while other questions
+        // still had available capacity.
+        const rubricReductionCapacity = new Map<number, number>();
+        for (const { question, index } of eligible) {
+          if (typeof question.text !== "string") {
+            rubricReductionCapacity.set(index, Math.max(0, currentUnits[index] - 1));
+            continue;
+          }
+          const printed = [...question.text.matchAll(markPattern)];
+          if (!printed.length) {
+            rubricReductionCapacity.set(index, Math.max(0, currentUnits[index] - 1));
+            continue;
+          }
+          const markUnits = printed.map((match) => {
+            const value = parseRubricMark(match[1]);
+            const units = Math.round(value * 4);
+            if (!Number.isFinite(value) || value <= 0 || Math.abs(value * 4 - units) > 0.001) {
+              throw new Error("بارم چاپ‌شده سؤال " + (index + 1) + " معتبر نیست.");
+            }
+            return units;
+          });
+          const printedTotal = markUnits.reduce((total, units) => total + units, 0);
+          // Only change a question when its visible rubric currently agrees with
+          // its parent score. Otherwise an automatic edit could corrupt the paper.
+          const matchesParent = printedTotal === currentUnits[index];
+          const capacity = matchesParent
+            ? markUnits.reduce((total, units) => total + Math.max(0, units - 1), 0)
+            : 0;
+          rubricReductionCapacity.set(index, Math.min(capacity, Math.max(0, currentUnits[index] - 1)));
+        }
+
         while (delta < 0) {
           const next = [...eligible]
-            .filter(({ index }) => currentUnits[index] > 1)
+            .filter(({ index }) => currentUnits[index] > 1 && (rubricReductionCapacity.get(index) ?? 0) > 0)
             .sort((a, b) =>
               currentUnits[b.index] - currentUnits[a.index] || a.index - b.index
             )[0];
@@ -640,13 +674,15 @@ async function generateExamInStages(
             console.error("[EXAM_PIPELINE] score reduction capacity exhausted", {
               requestedTotalScore,
               generatedTotalScore: currentUnits.reduce((total, units) => total + units, 0) / 4,
-              minimumTotalScore: eligible.length / 4,
+              minimumTotalScore: currentUnits.reduce((total, units, index) =>
+                total + Math.max(1, units - (rubricReductionCapacity.get(index) ?? 0)), 0) / 4,
               questionCount: candidateQuestions.length,
               eligibleQuestionCount: eligible.length,
             });
-            throw new Error("ظرفیت کاهش بارم سؤال‌های قابل اصلاح کافی نیست؛ آزمون بدون تغییر بارم تحویل داده نشد.");
+            throw new Error("بارم قابل کاهشِ هماهنگ با ریزبارم‌های چاپ‌شده کافی نیست؛ آزمون بدون تغییر تحویل داده نشد.");
           }
           currentUnits[next.index] -= 1;
+          rubricReductionCapacity.set(next.index, (rubricReductionCapacity.get(next.index) ?? 0) - 1);
           delta += 1;
         }
 
