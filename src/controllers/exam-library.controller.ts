@@ -129,12 +129,13 @@ export async function saveLibraryExamProgress(req: Request, res: Response): Prom
   if (!exam) throw new AppError(404, "EXAM_NOT_FOUND", "آزمون پیدا نشد.");
   if (exam.legacy) throw new AppError(409, "LEGACY_EXAM_READ_ONLY", "این آزمون قدیمی فقط برای مشاهده و دریافت فایل در دسترس است.");
   const now = new Date();
-  exam.progress.answers = answers as never;
-  exam.progress.currentQuestion = Math.min(currentQuestion, Math.max(1, exam.questionCount));
-  exam.progress.status = status;
-  if (status !== "not_started" && !exam.progress.startedAt) exam.progress.startedAt = now;
-  if (status === "completed") exam.progress.completedAt = now;
-  else exam.progress.completedAt = null;
+  const progress = exam.progress!;
+  progress.answers = answers as never;
+  progress.currentQuestion = Math.min(currentQuestion, Math.max(1, exam.questionCount));
+  progress.status = status;
+  if (status !== "not_started" && !progress.startedAt) progress.startedAt = now;
+  if (status === "completed") progress.completedAt = now;
+  else progress.completedAt = null;
   await exam.save();
-  res.json({ ok: true, status: exam.progress.status, updatedAt: exam.updatedAt });
+  res.json({ ok: true, status: progress.status, updatedAt: exam.updatedAt });
 }
