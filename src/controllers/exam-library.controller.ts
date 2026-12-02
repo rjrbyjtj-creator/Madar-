@@ -9,6 +9,8 @@ type AuthenticatedUser = { _id: mongoose.Types.ObjectId };
 async function importLegacyExams(userId: mongoose.Types.ObjectId): Promise<void> {
   const conversations = await Conversation.find({ user: userId, isAdvisor: { $ne: true } })
     .select("_id title messages")
+    .sort({ updatedAt: -1 })
+    .limit(100)
     .lean();
   const pending: Array<Record<string, unknown>> = [];
   for (const conversation of conversations) {
