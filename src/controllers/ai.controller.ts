@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import type { Request, Response } from "express";
 import { Conversation } from "../models/Conversation.js";
+import { ExamLibrary } from "../models/ExamLibrary.js";
 import { ChatAttachment } from "../models/ChatAttachment.js";
 import { AIJob } from "../models/AIJob.js";
 import { Plan } from "../models/Plan.js";
@@ -1466,6 +1467,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
 
   let examPaper: { filename: string; html: string } | undefined;
   let answerKeyPaper: { filename: string; html: string } | undefined;
+  let libraryExamPayload: { title: string; subject: string; grade: string; field?: string; duration: string; totalScore: number; questions: unknown[]; answerKey: unknown[]; paperHtml: string; answerKeyHtml: string } | undefined;
   let reply = aiResult.text;
   if (examGenerationMode) {
     try {
@@ -1514,10 +1516,23 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
         const html = await renderExamPaperHtml(examData);
         const slug = validated.data.subject.replace(/[^\p{L}\p{N}-]+/gu, "-").slice(0, 36) || "exam";
         examPaper = { filename: "madar-" + slug + "-exam.html", html };
+        let answerHtml = "";
         if (isDetailedAnswerKeyRequested(examPromptMessage)) {
-          const answerHtml = await renderExamAnswerKeyHtml(examData, validated.data.answerKey ?? []);
+          answerHtml = await renderExamAnswerKeyHtml(examData, validated.data.answerKey ?? []);
           answerKeyPaper = { filename: "madar-" + slug + "-answer-key.html", html: answerHtml };
         }
+        libraryExamPayload = {
+          title: validated.data.examTitle,
+          subject: validated.data.subject,
+          grade: validated.data.grade,
+          field: validated.data.field,
+          duration: validated.data.duration,
+          totalScore: targetTotalScore,
+          questions,
+          answerKey: validated.data.answerKey ?? [],
+          paperHtml: html,
+          answerKeyHtml: answerHtml,
+        };
         reply = "آزمون **" + validated.data.subject + "** با " + validated.data.questions.length +
           " سؤال تشریحی آماده شد. بارم کل: " + validated.data.totalScore +
           " نمره. " + (answerKeyPaper ? "برگه آزمون و پاسخ‌نامه تشریحی در دو فایل جداگانه آماده‌اند." : "فایل برگه آزمون آماده است.") +
@@ -1558,6 +1573,21 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
 
   const conversationId = String(conversation._id);
   const title = conversation.title;
+
+  if (libraryExamPayload) {
+    try {
+      await ExamLibrary.create({
+        user: user._id,
+        conversationId: conversation._id,
+        sourceMessageIndex: Math.max(0, conversation.messages.length - 1),
+        ...libraryExamPayload,
+        questionCount: libraryExamPayload.questions.length,
+        legacy: false,
+      });
+    } catch (error) {
+      console.error("[EXAM_LIBRARY] persistent exam save failed:", error instanceof Error ? error.message : error);
+    }
+  }
 
   // Send the answer immediately — do not make the user wait for MongoDB write.
   res.json({
