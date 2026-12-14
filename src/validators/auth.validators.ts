@@ -191,3 +191,31 @@ export function parsePasswordResetComplete(input: unknown): PasswordResetComplet
   }
   return { identifier: resetIdentifier(body), channel: resetChannel(body), resetToken, newPassword: rawPassword };
 }
+
+
+export type LoginCodeChannel = "email" | "telegram";
+export type LoginCodeSendInput = { identifier: string; channel: LoginCodeChannel };
+export type LoginCodeVerifyInput = LoginCodeSendInput & { code: string; remember: boolean };
+
+function parseLoginCodeChannel(body: Body): LoginCodeChannel {
+  if (body.channel !== "email" && body.channel !== "telegram") throw invalid("type");
+  return body.channel;
+}
+function parseLoginCodeIdentifier(body: Body): string {
+  const value = text(body, "identifier");
+  if (!value || value.length > 254) throw invalid("user");
+  return normalizeDigits(value);
+}
+export function parseLoginCodeSend(input: unknown): LoginCodeSendInput {
+  const body = toBody(input);
+  return { identifier: parseLoginCodeIdentifier(body), channel: parseLoginCodeChannel(body) };
+}
+export function parseLoginCodeVerify(input: unknown): LoginCodeVerifyInput {
+  const body = toBody(input);
+  return {
+    identifier: parseLoginCodeIdentifier(body),
+    channel: parseLoginCodeChannel(body),
+    code: codeField(body),
+    remember: body.remember === true,
+  };
+}
