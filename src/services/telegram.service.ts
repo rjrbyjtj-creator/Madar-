@@ -58,6 +58,7 @@ const RETRY_DELAY_MS = 3_000;
 
 let isPolling = false;
 let pollingTask: Promise<void> | null = null;
+let pollingAbortController: AbortController | null = null;
 let nextUpdateOffset = 0;
 let cachedBotUsername: string | null | undefined;
 
@@ -73,12 +74,13 @@ function requireApiUrl(): string {
 async function telegramRequest<T>(
   method: string,
   payload?: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(`${requireApiUrl()}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload ?? {}),
-    signal: AbortSignal.timeout(35_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35_000)]) : AbortSignal.timeout(35_000),
   });
 
   const data = (await response.json()) as TelegramApiResponse<T>;
@@ -285,10 +287,10 @@ async function processUpdate(update: TelegramUpdate): Promise<void> {
   }
 }
 
-async function pollingLoop(canContinue: () => boolean): Promise<void> {
+async function pollingLoop(canContinue: () => boolean, signal: AbortSignal): Promise<void> {
   // اگر قبلاً webhook ست شده باشد، getUpdates خطای 409 می‌دهد.
   try {
-    await telegramRequest("deleteWebhook", { drop_pending_updates: false });
+    await telegramRequest("deleteWebhook", { drop_pending_updates: false }, signal);
   } catch (error) {
     console.error(
       "Telegram deleteWebhook failed:",
@@ -302,7 +304,7 @@ async function pollingLoop(canContinue: () => boolean): Promise<void> {
         offset: nextUpdateOffset,
         timeout: POLLING_TIMEOUT_SECONDS,
         allowed_updates: ["message", "callback_query"],
-      });
+      }, signal);
 
       for (const update of updates ?? []) {
         if (!isPolling || !canContinue()) break;
@@ -320,14 +322,18 @@ async function pollingLoop(canContinue: () => boolean): Promise<void> {
         }
       }
     } catch (error) {
-      if (!isPolling) break;
+      if (!isPolling || signal.aborted) break;
 
       console.error(
         "Telegram polling failed. Retrying shortly:",
         error instanceof Error ? error.message : "Unknown error",
       );
 
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      if (!signal.aborted) await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, RETRY_DELAY_MS);
+        function done() { signal.removeEventListener("abort", done); resolve(); }
+        signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true });
+      });
     }
   }
 }
@@ -356,7 +362,8 @@ export function startTelegramBot(): void {
 
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken) { isPolling = false; return; }
-  pollingTask = withTelegramPollingLease(botToken, "TELEGRAM", (canContinue) => pollingLoop(canContinue), () => isPolling)
+  pollingAbortController = new AbortController();
+  pollingTask = withTelegramPollingLease(botToken, "TELEGRAM", (canContinue, signal) => pollingLoop(canContinue, signal), () => isPolling, pollingAbortController.signal)
     .catch((error) => { console.error("Telegram polling lease failed:", error instanceof Error ? error.message : error); })
     .finally(() => {
     isPolling = false;
@@ -367,5 +374,7 @@ export function startTelegramBot(): void {
 /** Gracefully stops polling, for example during server shutdown. */
 export async function stopTelegramBot(): Promise<void> {
   isPolling = false;
+  pollingAbortController?.abort();
   await pollingTask;
+  pollingAbortController = null;
 }
