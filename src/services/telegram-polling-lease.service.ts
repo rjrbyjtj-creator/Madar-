@@ -10,7 +10,7 @@ export async function withTelegramPollingLease(
   botName: string,
   run: (canContinue: () => boolean) => Promise<void>,
   isRunning: () => boolean,
-): Promise<boolean> {
+): Promise<void> {
   const db = mongoose.connection.db;
   if (!db) throw new Error("MongoDB must be connected before Telegram polling starts.");
 
@@ -35,7 +35,7 @@ export async function withTelegramPollingLease(
 
   if (!(await acquire())) {
     console.info(`[${botName}] polling lease is held by another instance; skipping this replica`);
-    return false;
+    return;
   }
 
   let leaseLost = false;
@@ -64,7 +64,7 @@ export async function withTelegramPollingLease(
 
   try {
     await run(() => !leaseLost && isRunning());
-    return true;
+    return;
   } finally {
     clearInterval(heartbeat);
     try {
