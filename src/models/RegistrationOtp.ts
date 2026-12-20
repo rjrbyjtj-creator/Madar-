@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 const { Schema, model } = mongoose;
 const registrationOtpSchema = new Schema({
-  phone: { type: String, required: true, trim: true },
+  phone: { type: String, trim: true },
   email: { type: String, required: true, lowercase: true, trim: true },
   channel: { type: String, enum: ["telegram", "email"], required: true },
   destination: { type: String, required: true, trim: true },
@@ -13,5 +13,5 @@ const registrationOtpSchema = new Schema({
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
   consumedAt: { type: Date, default: null },
 }, { timestamps: true, versionKey: false });
-registrationOtpSchema.index({ phone: 1, consumedAt: 1, issuedAt: -1 });
+registrationOtpSchema.index({ email: 1, channel: 1, consumedAt: 1, issuedAt: -1 });
 export const RegistrationOtp = model("RegistrationOtp", registrationOtpSchema);
