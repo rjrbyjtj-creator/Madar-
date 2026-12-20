@@ -90,15 +90,35 @@ function throwCoarenaError(status: number, code: string): never {
 export async function fetchCoarenaModels(): Promise<string[]> {
   const keys = getCoarenaApiKeys();
   if (!keys.length) throw new AppError(503, "COARENA_NOT_CONFIGURED", "کلید Coarena روی سرور تنظیم نشده است.");
-  const response = await fetch(BASE_URL + "/models", {
-    headers: { Authorization: "Bearer " + keys[0] },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new AppError(response.status === 401 ? 503 : 502, "COARENA_MODELS_FAILED", "دریافت فهرست مدل‌های Coarena ناموفق بود.");
-  const data = await response.json() as { data?: Array<{ id?: string }> };
-  const available = new Set((data.data ?? []).map((item) => item.id).filter((id): id is string => typeof id === "string"));
-  // Coarena's API catalog also lists paid models; expose only the configured free models.
-  return COARENA_FREE_MODEL_IDS.filter((id) => available.size === 0 || available.has(id));
+
+  let lastFailure: { status: number; code: string } | undefined;
+  for (const [index, apiKey] of getNextKeyOrder(keys).entries()) {
+    const response = await fetch(BASE_URL + "/models", {
+      headers: { Authorization: "Bearer " + apiKey },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      const providerError = readProviderError(await response.text());
+      lastFailure = { status: response.status, code: providerError.code };
+      console.warn("[AI] Coarena model-list key attempt failed", {
+        keyNumber: index + 1,
+        totalKeys: keys.length,
+        status: response.status,
+        code: providerError.code || "unknown",
+      });
+      if (canTryAnotherKey(response.status, providerError.code) && index < keys.length - 1) continue;
+      throwCoarenaError(response.status, providerError.code);
+    }
+
+    const data = await response.json() as { data?: Array<{ id?: string }> };
+    const available = new Set((data.data ?? []).map((item) => item.id).filter((id): id is string => typeof id === "string"));
+    // Coarena's API catalog also lists paid models; expose only the configured free models.
+    return COARENA_FREE_MODEL_IDS.filter((id) => available.size === 0 || available.has(id));
+  }
+
+  if (lastFailure) throwCoarenaError(lastFailure.status, lastFailure.code);
+  throw new AppError(503, "COARENA_MODELS_FAILED", "دریافت فهرست مدل‌های Coarena ناموفق بود.");
 }
 
 export async function generateCoarenaReply(messages: CoarenaMessage[], modelId: string, systemContext = "", deadlineAt?: number): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
