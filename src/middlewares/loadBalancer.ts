@@ -14,6 +14,23 @@ const clusterFingerprint = createHash("sha256")
   .slice(0, 16);
 
 function forcedBackend(path: string, body: any): "railway" | "render" | null {
+  // These endpoints exist only on Render. Keep requests on their owning node
+  // instead of allowing the random two-node distribution to produce 404s.
+  const renderOnlyPrefixes = [
+    "/physics-diagrams",
+    "/admin/question-bank",
+    "/ai/model-status",
+    "/ai/coarena/models",
+    "/ai/attachments",
+    "/ai/jobs",
+    "/ai/advisor",
+    "/ai/exams",
+    "/ai/documents",
+  ];
+  if (renderOnlyPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
+    return "render";
+  }
+
   if (path.startsWith("/music")) return "render";
   if (path.startsWith("/auth/forgot-password/")) {
     if (body?.channel === "email") return "railway";
