@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { TelegramContact } from "../models/TelegramContact.js";
+import { withTelegramPollingLease } from "./telegram-polling-lease.service.js";
 
 type TelegramApiResponse<T> = {
   ok: boolean;
@@ -284,7 +285,7 @@ async function processUpdate(update: TelegramUpdate): Promise<void> {
   }
 }
 
-async function pollingLoop(): Promise<void> {
+async function pollingLoop(canContinue: () => boolean): Promise<void> {
   // اگر قبلاً webhook ست شده باشد، getUpdates خطای 409 می‌دهد.
   try {
     await telegramRequest("deleteWebhook", { drop_pending_updates: false });
@@ -295,7 +296,7 @@ async function pollingLoop(): Promise<void> {
     );
   }
 
-  while (isPolling) {
+  while (isPolling && canContinue()) {
     try {
       const updates = await telegramRequest<TelegramUpdate[]>("getUpdates", {
         offset: nextUpdateOffset,
@@ -304,6 +305,7 @@ async function pollingLoop(): Promise<void> {
       });
 
       for (const update of updates ?? []) {
+        if (!isPolling || !canContinue()) break;
         // Advance the offset so a processed update is not handled again.
         nextUpdateOffset = update.update_id + 1;
 
@@ -352,7 +354,11 @@ export function startTelegramBot(): void {
 
   void getBotUsername();
 
-  pollingTask = pollingLoop().finally(() => {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!botToken) { isPolling = false; return; }
+  pollingTask = withTelegramPollingLease(botToken, "TELEGRAM", (canContinue) => pollingLoop(canContinue), () => isPolling)
+    .catch((error) => { console.error("Telegram polling lease failed:", error instanceof Error ? error.message : error); })
+    .finally(() => {
     isPolling = false;
     pollingTask = null;
   });
