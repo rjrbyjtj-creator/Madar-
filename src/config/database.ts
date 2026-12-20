@@ -12,7 +12,12 @@ async function ensureOptionalPhoneIndex(): Promise<void> {
   // Legacy accounts keep their phone values. Replace only the index definition
   // so multiple new email-only accounts can omit phone without touching user data.
   if (phoneIndex?.unique && !phoneIndex.sparse) {
-    await collection.dropIndex("phone_1");
+    try {
+      await collection.dropIndex("phone_1");
+    } catch (error) {
+      // The peer node may have completed the same one-time migration concurrently.
+      if ((error as { code?: number }).code !== 27) throw error;
+    }
   }
   await collection.createIndex({ phone: 1 }, { unique: true, sparse: true, name: "phone_1" });
 }
