@@ -5,12 +5,26 @@ const LEASE_MS = 90_000;
 const RENEW_EVERY_MS = 20_000;
 const ACQUIRE_RETRY_MS = 5_000;
 
+function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delayMs);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
 /** Prevent overlapping deployments from polling the same Telegram bot simultaneously. */
 export async function withTelegramPollingLease(
   botToken: string,
   botName: string,
-  run: (canContinue: () => boolean) => Promise<void>,
+  run: (canContinue: () => boolean, signal: AbortSignal) => Promise<void>,
   isRunning: () => boolean,
+  stopSignal: AbortSignal,
 ): Promise<void> {
   const db = mongoose.connection.db;
   if (!db) throw new Error("MongoDB must be connected before Telegram polling starts.");
@@ -19,6 +33,12 @@ export async function withTelegramPollingLease(
   await collection.createIndex({ leaseKey: 1 }, { unique: true, name: "telegram_poll_lease_key" });
   const leaseId = "telegram-poll:" + createHash("sha256").update(botToken).digest("hex");
   const ownerId = randomUUID();
+  const controller = new AbortController();
+  const abortFromStop = () => controller.abort(stopSignal.reason);
+  if (stopSignal.aborted) abortFromStop();
+  else stopSignal.addEventListener("abort", abortFromStop, { once: true });
+
+  const canContinue = () => !controller.signal.aborted && isRunning();
 
   const acquire = async (): Promise<boolean> => {
     const now = new Date();
@@ -35,46 +55,59 @@ export async function withTelegramPollingLease(
     }
   };
 
-  while (isRunning()) {
-    if (await acquire()) break;
-    console.info(`[${botName}] polling lease is held by another instance; retrying shortly`);
-    await new Promise((resolve) => setTimeout(resolve, ACQUIRE_RETRY_MS));
-  }
-  if (!isRunning()) return;
-
-  let leaseLost = false;
-  let heartbeatRunning = false;
-  const heartbeat = setInterval(async () => {
-    if (heartbeatRunning || leaseLost) return;
-    heartbeatRunning = true;
-    try {
-      const now = new Date();
-      const result = await collection.updateOne(
-        { leaseKey: leaseId, ownerId },
-        { $set: { expiresAt: new Date(now.getTime() + LEASE_MS) } },
-      );
-      if (result.matchedCount !== 1) {
-        leaseLost = true;
-        console.error(`[${botName}] polling lease was lost; stopping this poller`);
-      }
-    } catch (error) {
-      leaseLost = true;
-      console.error(`[${botName}] polling lease renewal failed; stopping this poller:`, error instanceof Error ? error.message : error);
-    } finally {
-      heartbeatRunning = false;
-    }
-  }, RENEW_EVERY_MS);
-  heartbeat.unref();
-
+  let acquired = false;
   try {
-    await run(() => !leaseLost && isRunning());
-    return;
-  } finally {
-    clearInterval(heartbeat);
+    while (canContinue()) {
+      if (await acquire()) {
+        acquired = true;
+        break;
+      }
+      console.info(`[${botName}] polling lease is held by another instance; retrying shortly`);
+      await waitForRetry(ACQUIRE_RETRY_MS, controller.signal);
+    }
+    if (!acquired || !canContinue()) return;
+
+    let heartbeatRunning = false;
+    let heartbeatTask: Promise<void> | null = null;
+    const heartbeat = setInterval(() => {
+      if (heartbeatRunning || !canContinue()) return;
+      heartbeatRunning = true;
+      heartbeatTask = (async () => {
+        try {
+          const now = new Date();
+          const result = await collection.updateOne(
+            { leaseKey: leaseId, ownerId },
+            { $set: { expiresAt: new Date(now.getTime() + LEASE_MS) } },
+          );
+          if (result.matchedCount !== 1) {
+            console.error(`[${botName}] polling lease was lost; aborting this poller`);
+            controller.abort(new Error("Telegram polling lease lost"));
+          }
+        } catch (error) {
+          console.error(`[${botName}] polling lease renewal failed; aborting this poller:`, error instanceof Error ? error.message : error);
+          controller.abort(error);
+        } finally {
+          heartbeatRunning = false;
+          heartbeatTask = null;
+        }
+      })();
+    }, RENEW_EVERY_MS);
+    heartbeat.unref();
+
     try {
-      await collection.deleteOne({ leaseKey: leaseId, ownerId });
-    } catch (error) {
-      console.error(`[${botName}] could not release polling lease:`, error instanceof Error ? error.message : error);
+      await run(canContinue, controller.signal);
+    } finally {
+      clearInterval(heartbeat);
+      if (heartbeatTask) await heartbeatTask;
+    }
+  } finally {
+    stopSignal.removeEventListener("abort", abortFromStop);
+    if (acquired) {
+      try {
+        await collection.deleteOne({ leaseKey: leaseId, ownerId });
+      } catch (error) {
+        console.error(`[${botName}] could not release polling lease:`, error instanceof Error ? error.message : error);
+      }
     }
   }
 }
