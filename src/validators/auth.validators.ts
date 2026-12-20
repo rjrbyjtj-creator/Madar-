@@ -11,12 +11,9 @@ import {
  * فقط فیلدهای مجاز برگردانده می‌شوند؛ هر فیلد اضافه (مثل role) نادیده گرفته می‌شود.
  */
 
-export type SendRegisterCodeInput = {
-  channel: "telegram" | "email"; chat?: string; phone: string; email: string;
-  name: string; pass: string; schoolName: string; officialSchoolName: string; grade: string; fieldOfStudy: string;
-};
+export type SendRegisterCodeInput = { channel: "email"; email: string; name: string; pass: string };
 
-export type VerifyRegisterInput = { phone: string; code: string; email: string; channel: "telegram" | "email" };
+export type VerifyRegisterInput = { email: string; code: string };
 
 export type LoginInput = {
   type: "id" | "phone";
@@ -108,24 +105,12 @@ function newPasswordField(body: Body): string {
 
 export function parseSendRegisterCode(input: unknown): SendRegisterCodeInput {
   const body = toBody(input);
-  const channel = body.channel === "email" ? "email" : body.channel === "telegram" ? "telegram" : null;
-  if (!channel) throw invalid("type");
-  const phone = phoneField(body), email = emailField(body), name = nameField(body);
-  const pass = newPasswordField(body);
-  const schoolName = text(body, "schoolName");
-  const officialSchoolName = text(body, "officialSchoolName");
-  const grade = text(body, "grade");
-  const fieldOfStudy = text(body, "fieldOfStudy");
-  if ([schoolName, officialSchoolName, grade, fieldOfStudy].some(v => !v || v.length > 200)) throw invalid("name");
-  const chat = channel === "telegram" ? chatField(body) : undefined;
-  return { channel, chat, phone, email, name, pass, schoolName, officialSchoolName, grade, fieldOfStudy };
+  return { channel: "email", email: emailField(body), name: nameField(body), pass: newPasswordField(body) };
 }
 
 export function parseVerifyRegister(input: unknown): VerifyRegisterInput {
   const body = toBody(input);
-  const channel = body.channel === "email" ? "email" : body.channel === "telegram" ? "telegram" : null;
-  if (!channel) throw invalid("type");
-  return { phone: phoneField(body), code: codeField(body), email: emailField(body), channel };
+  return { email: emailField(body), code: codeField(body) };
 }
 
 export function parseLogin(input: unknown): LoginInput {
