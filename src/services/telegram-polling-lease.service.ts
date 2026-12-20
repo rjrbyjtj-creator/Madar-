@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 
 const LEASE_MS = 90_000;
 const RENEW_EVERY_MS = 20_000;
+const ACQUIRE_RETRY_MS = 5_000;
 
 /** Prevent overlapping deployments from polling the same Telegram bot simultaneously. */
 export async function withTelegramPollingLease(
@@ -34,10 +35,12 @@ export async function withTelegramPollingLease(
     }
   };
 
-  if (!(await acquire())) {
-    console.info(`[${botName}] polling lease is held by another instance; skipping this replica`);
-    return;
+  while (isRunning()) {
+    if (await acquire()) break;
+    console.info(`[${botName}] polling lease is held by another instance; retrying shortly`);
+    await new Promise((resolve) => setTimeout(resolve, ACQUIRE_RETRY_MS));
   }
+  if (!isRunning()) return;
 
   let leaseLost = false;
   let heartbeatRunning = false;
