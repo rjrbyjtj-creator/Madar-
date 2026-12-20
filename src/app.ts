@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
 import helmet from "helmet";
@@ -26,13 +25,6 @@ function isAllowedOrigin(origin: string): boolean {
   }
 }
 
-// Short, non-reversible fingerprint used only to confirm that both nodes share
-// the same database and JWT signing secret; the underlying values are never exposed.
-const clusterFingerprint = createHash("sha256")
-  .update(env.MONGODB_URI + "|" + env.TURSO_DATABASE_URL + "|" + env.JWT_SECRET)
-  .digest("hex")
-  .slice(0, 16);
-
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
@@ -54,13 +46,9 @@ export function createApp() {
 
   app.use(requestLogger);
   app.use(express.json({ limit: "8mb" }));
+  // Public liveness response intentionally exposes no deployment or secret-derived metadata.
   app.get("/health", (_req: Request, res: Response) => {
-    res.json({
-      status: "ok",
-      message: "Backend is running!",
-      role: env.BACKEND_ROLE,
-      clusterFingerprint,
-    });
+    res.json({ status: "ok" });
   });
 
   // Route each API request to one node only; the peer skips re-routing.
