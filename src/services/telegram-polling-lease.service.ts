@@ -15,6 +15,7 @@ export async function withTelegramPollingLease(
   if (!db) throw new Error("MongoDB must be connected before Telegram polling starts.");
 
   const collection = db.collection("service_leases");
+  await collection.createIndex({ leaseKey: 1 }, { unique: true, name: "telegram_poll_lease_key" });
   const leaseId = "telegram-poll:" + createHash("sha256").update(botToken).digest("hex");
   const ownerId = randomUUID();
 
@@ -22,7 +23,7 @@ export async function withTelegramPollingLease(
     const now = new Date();
     try {
       const result = await collection.updateOne(
-        { _id: leaseId, $or: [{ ownerId }, { expiresAt: { $lte: now } }] },
+        { leaseKey: leaseId, $or: [{ ownerId }, { expiresAt: { $lte: now } }] },
         { $set: { ownerId, expiresAt: new Date(now.getTime() + LEASE_MS) } },
         { upsert: true },
       );
@@ -46,7 +47,7 @@ export async function withTelegramPollingLease(
     try {
       const now = new Date();
       const result = await collection.updateOne(
-        { _id: leaseId, ownerId },
+        { leaseKey: leaseId, ownerId },
         { $set: { expiresAt: new Date(now.getTime() + LEASE_MS) } },
       );
       if (result.matchedCount !== 1) {
@@ -68,7 +69,7 @@ export async function withTelegramPollingLease(
   } finally {
     clearInterval(heartbeat);
     try {
-      await collection.deleteOne({ _id: leaseId, ownerId });
+      await collection.deleteOne({ leaseKey: leaseId, ownerId });
     } catch (error) {
       console.error(`[${botName}] could not release polling lease:`, error instanceof Error ? error.message : error);
     }
