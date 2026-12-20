@@ -29,7 +29,9 @@ async function shutdown(signal: string, server: Server): Promise<void> {
     server.close(() => resolve());
   });
   stopAIJobWorker();
-  await Promise.race([Promise.all([stopTelegramBot(), stopTelegramFilesBot()]), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+  // Abort Telegram long-poll requests and wait for both pollers to release their
+  // MongoDB leases before closing the database connection.
+  await Promise.all([stopTelegramBot(), stopTelegramFilesBot()]);
   await serverClosed;
   await mongoose.connection.close();
 
