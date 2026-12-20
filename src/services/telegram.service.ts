@@ -56,6 +56,19 @@ export class TelegramApiError extends Error {
 const POLLING_TIMEOUT_SECONDS = 25;
 const RETRY_DELAY_MS = 3_000;
 
+function waitForRetry(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, RETRY_DELAY_MS);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
 let isPolling = false;
 let pollingTask: Promise<void> | null = null;
 let pollingAbortController: AbortController | null = null;
@@ -329,11 +342,7 @@ async function pollingLoop(canContinue: () => boolean, signal: AbortSignal): Pro
         error instanceof Error ? error.message : "Unknown error",
       );
 
-      if (!signal.aborted) await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, RETRY_DELAY_MS);
-        function done() { signal.removeEventListener("abort", done); resolve(); }
-        signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true });
-      });
+      await waitForRetry(signal);
     }
   }
 }
