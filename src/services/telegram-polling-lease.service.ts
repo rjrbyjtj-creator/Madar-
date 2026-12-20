@@ -4,12 +4,6 @@ import mongoose from "mongoose";
 const LEASE_MS = 90_000;
 const RENEW_EVERY_MS = 20_000;
 
-type LeaseDocument = {
-  _id: string;
-  ownerId: string;
-  expiresAt: Date;
-};
-
 /** Prevent overlapping deployments from polling the same Telegram bot simultaneously. */
 export async function withTelegramPollingLease(
   botToken: string,
@@ -20,7 +14,7 @@ export async function withTelegramPollingLease(
   const db = mongoose.connection.db;
   if (!db) throw new Error("MongoDB must be connected before Telegram polling starts.");
 
-  const collection = db.collection<LeaseDocument>("service_leases");
+  const collection = db.collection("service_leases");
   const leaseId = "telegram-poll:" + createHash("sha256").update(botToken).digest("hex");
   const ownerId = randomUUID();
 
