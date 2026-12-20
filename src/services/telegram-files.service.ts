@@ -13,12 +13,12 @@ type TgUpdate = { update_id: number; message?: TgMessage };
 type TelegramAdminAccount = { _id: any; name: string; role: "admin" | "student" | "teacher"; telegramChatId?: string | null };
 
 const token = () => process.env.TELEGRAM_FILES_BOT_TOKEN?.trim() || "";
-async function api<T>(method: string, body?: Record<string, unknown>): Promise<T> {
+async function api<T>(method: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const key = token();
   if (!key) throw new Error("TELEGRAM_FILES_BOT_TOKEN is missing");
   const response = await fetch(`https://api.telegram.org/bot${key}/${method}`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(40_000),
+    body: JSON.stringify(body ?? {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000),
   });
   const data = await response.json() as TgResponse<T>;
   if (!response.ok || !data.ok) throw new Error(data.description || `Telegram API ${response.status}`);
@@ -183,14 +183,15 @@ async function handle(message: TgMessage): Promise<void> {
 
 let running = false;
 let task: Promise<void> | null = null;
+let pollingAbortController: AbortController | null = null;
 let offset = 0;
-async function loop(canContinue: () => boolean): Promise<void> {
-  try { await api("deleteWebhook", { drop_pending_updates: false }); } catch (e) {
+async function loop(canContinue: () => boolean, signal: AbortSignal): Promise<void> {
+  try { await api("deleteWebhook", { drop_pending_updates: false }, signal); } catch (e) {
     console.error("[TELEGRAM_FILES] deleteWebhook:", e instanceof Error ? e.message : e);
   }
   while (running && canContinue()) {
     try {
-      const updates = await api<TgUpdate[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message"] });
+      const updates = await api<TgUpdate[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message"] }, signal);
       for (const update of updates || []) {
         if (!running || !canContinue()) break;
         offset = update.update_id + 1;
@@ -199,9 +200,13 @@ async function loop(canContinue: () => boolean): Promise<void> {
         catch (e) { console.error("[TELEGRAM_FILES] update failed:", e instanceof Error ? e.message : e); }
       }
     } catch (e) {
-      if (running) {
+      if (running && !signal.aborted) {
         console.error("[TELEGRAM_FILES] polling failed:", e instanceof Error ? e.message : e);
-        await new Promise(r => setTimeout(r, 3000));
+        if (!signal.aborted) await new Promise<void>(resolve => {
+          const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
+          const timer = setTimeout(finish, 3000);
+          signal.addEventListener("abort", finish, { once: true });
+        });
       }
     }
   }
@@ -212,11 +217,17 @@ export function startTelegramFilesBot(): void {
   running = true;
   console.info("[TELEGRAM_FILES] bot polling started");
   const botToken = token();
-  task = withTelegramPollingLease(botToken, "TELEGRAM_FILES", (canContinue) => loop(canContinue), () => running)
+  pollingAbortController = new AbortController();
+  task = withTelegramPollingLease(botToken, "TELEGRAM_FILES", (canContinue, signal) => loop(canContinue, signal), () => running, pollingAbortController.signal)
     .catch(error => console.error("[TELEGRAM_FILES] polling lease failed:", error instanceof Error ? error.message : error))
     .finally(() => { running = false; task = null; });
 }
-export async function stopTelegramFilesBot(): Promise<void> { running = false; await task; }
+export async function stopTelegramFilesBot(): Promise<void> {
+  running = false;
+  pollingAbortController?.abort();
+  await task;
+  pollingAbortController = null;
+}
 
 export async function getTelegramFileStream(fileId: string, range?: string): Promise<{ response: Response; fileName: string }> {
   const info = await api<{ file_path?: string }>("getFile", { file_id: fileId });
