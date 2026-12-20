@@ -21,7 +21,8 @@ function forcedBackend(path: string, body: any): "railway" | "render" | null {
     return "render";
   }
 
-  if (path === "/auth/register/send-code" || path === "/auth/register/verify") {
+  if (path === "/auth/register/send-code" || path === "/auth/register/verify" ||
+      path === "/auth/login/send-code" || path === "/auth/login/verify-code") {
     if (body?.channel === "email") return "railway";
     if (body?.channel === "telegram") return "render";
   }
