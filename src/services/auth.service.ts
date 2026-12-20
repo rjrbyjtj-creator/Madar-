@@ -49,7 +49,7 @@ export function toPublicUser(user: any): PublicUser {
     id: String(user._id),
     name: user.name,
     email: user.email,
-    phone: user.phone,
+    phone: user.phone ?? "",
     role: user.role,
     telegramUsername: user.telegramUsername ?? null,
     isPhoneVerified: user.isPhoneVerified,
