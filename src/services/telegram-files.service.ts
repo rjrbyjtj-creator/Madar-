@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { withTelegramPollingLease } from "./telegram-polling-lease.service.js";
 import { User } from "../models/User.js";
 import { StudyFile } from "../models/StudyFile.js";
 import { saveMusicTrack, saveMusicAudioFile, getMusicAudioFile, listMusicTracks } from "./music-store.service.js";
@@ -183,14 +184,15 @@ async function handle(message: TgMessage): Promise<void> {
 let running = false;
 let task: Promise<void> | null = null;
 let offset = 0;
-async function loop(): Promise<void> {
+async function loop(canContinue: () => boolean): Promise<void> {
   try { await api("deleteWebhook", { drop_pending_updates: false }); } catch (e) {
     console.error("[TELEGRAM_FILES] deleteWebhook:", e instanceof Error ? e.message : e);
   }
-  while (running) {
+  while (running && canContinue()) {
     try {
       const updates = await api<TgUpdate[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message"] });
       for (const update of updates || []) {
+        if (!running || !canContinue()) break;
         offset = update.update_id + 1;
         if (!update.message) continue;
         try { await handle(update.message); }
@@ -209,7 +211,10 @@ export function startTelegramFilesBot(): void {
   if (running) return;
   running = true;
   console.info("[TELEGRAM_FILES] bot polling started");
-  task = loop().finally(() => { running = false; task = null; });
+  const botToken = token();
+  task = withTelegramPollingLease(botToken, "TELEGRAM_FILES", (canContinue) => loop(canContinue), () => running)
+    .catch(error => console.error("[TELEGRAM_FILES] polling lease failed:", error instanceof Error ? error.message : error))
+    .finally(() => { running = false; task = null; });
 }
 export async function stopTelegramFilesBot(): Promise<void> { running = false; await task; }
 
