@@ -9,7 +9,7 @@ let peerHealthCheckedAt = 0;
 let peerIsHealthy = false;
 let peerHealthPromise: Promise<boolean> | null = null;
 const clusterFingerprint = createHash("sha256")
-  .update(env.MONGODB_URI + "|" + env.JWT_SECRET)
+  .update(env.MONGODB_URI + "|" + env.TURSO_DATABASE_URL + "|" + env.JWT_SECRET)
   .digest("hex")
   .slice(0, 16);
 
