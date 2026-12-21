@@ -19,7 +19,7 @@ export class MongoRateLimitStore implements Store {
   private get collection() {
     const db = mongoose.connection.db;
     if (!db) throw new Error("MongoDB is not connected; shared rate limiting is unavailable.");
-    return db.collection("rate_limit_counters");
+    return db.collection<any>("rate_limit_counters");
   }
 
   private async ensureIndexes(): Promise<void> {
