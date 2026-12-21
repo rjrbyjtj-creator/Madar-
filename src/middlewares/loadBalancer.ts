@@ -56,13 +56,18 @@ async function checkPeerHealth(): Promise<boolean> {
 
   peerHealthPromise = (async () => {
     try {
-      const response = await fetch(new URL("/health", env.PEER_BACKEND_URL), {
+      const response = await fetch(new URL("/internal/peer-health", env.PEER_BACKEND_URL), {
         method: "GET",
+        headers: createPeerHealthHeaders(env.JWT_SECRET),
         signal: AbortSignal.timeout(3500),
         cache: "no-store",
       });
       if (!response.ok) {
         peerIsHealthy = false;
+        if (peerHealthState !== "unhealthy") {
+          console.warn(`[PEER_HEALTH] peer check failed with HTTP ${response.status}`);
+        }
+        peerHealthState = "unhealthy";
         return false;
       }
 
@@ -74,9 +79,18 @@ async function checkPeerHealth(): Promise<boolean> {
       peerIsHealthy =
         health.role === expectedRole &&
         health.clusterFingerprint === clusterFingerprint;
+      const nextState = peerIsHealthy ? "healthy" : "unhealthy";
+      if (peerHealthState !== nextState) {
+        console.info(`[PEER_HEALTH] peer ${nextState} (expected role: ${expectedRole})`);
+        peerHealthState = nextState;
+      }
       return peerIsHealthy;
     } catch {
       peerIsHealthy = false;
+      if (peerHealthState !== "unhealthy") {
+        console.warn("[PEER_HEALTH] peer check request failed");
+      }
+      peerHealthState = "unhealthy";
       return false;
     } finally {
       peerHealthCheckedAt = Date.now();
