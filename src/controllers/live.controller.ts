@@ -170,6 +170,11 @@ export async function createLiveToken(
 
             outputAudioTranscription: {},
 
+            // Keep multimodal sessions from hitting the short audio+video context limit.
+            contextWindowCompression: {
+              slidingWindow: {},
+            },
+
             systemInstruction: voiceInstruction,
           },
         },
