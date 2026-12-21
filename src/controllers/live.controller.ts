@@ -6,6 +6,7 @@ import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { Conversation } from "../models/Conversation.js";
 import { Plan } from "../models/Plan.js";
+import { LiveSession } from "../models/LiveSession.js";
 import { AppError } from "../utils/errors.js";
 
 const VOICE_INSTRUCTION = [
@@ -101,6 +102,8 @@ export async function createLiveToken(
     });
 
     const now = Date.now();
+    const tokenExpiresAt = new Date(now + 30 * 60 * 1000);
+    const startExpiresAt = new Date(now + 60 * 1000);
 
     const liveModel = env.GEMINI_LIVE_MODEL.replace(/^models\//, "");
 
@@ -108,13 +111,9 @@ export async function createLiveToken(
       config: {
         uses: 1,
 
-        expireTime: new Date(
-          now + 30 * 60 * 1000,
-        ).toISOString(),
+        expireTime: tokenExpiresAt.toISOString(),
 
-        newSessionExpireTime: new Date(
-          now + 60 * 1000,
-        ).toISOString(),
+        newSessionExpireTime: startExpiresAt.toISOString(),
 
         liveConnectConstraints: {
           model: liveModel,
@@ -146,8 +145,17 @@ export async function createLiveToken(
       );
     }
 
+    const session = await LiveSession.create({
+      user: user._id,
+      status: "issued",
+      tokenExpiresAt,
+      startExpiresAt,
+      purgeAt: new Date(tokenExpiresAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+    });
+
     res.json({
       success: true,
+      sessionId: String(session._id),
       token: token.name,
       model: liveModel,
       expiresInSeconds: 1800,
@@ -173,6 +181,7 @@ export async function createLiveToken(
 
 const voiceTurnSchema = z.object({
   conversationId: z.string().optional(),
+  sessionId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   userText: z.string().trim().min(1).max(2500),
   modelText: z.string().trim().min(1).max(8000),
 });
@@ -192,6 +201,20 @@ export async function saveVoiceTurn(
   }
 
   const user = res.locals.user as AuthUser;
+
+  if (parsed.data.sessionId) {
+    const now = new Date();
+    const session = await LiveSession.findOne({
+      _id: parsed.data.sessionId,
+      user: user._id,
+      status: "active",
+      tokenExpiresAt: { $gt: now },
+      lastHeartbeatAt: { $gte: new Date(now.getTime() - 60_000) },
+    }).select("_id");
+    if (!session) {
+      throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی فعال نیست یا اتصال آن نیاز به بازیابی دارد.");
+    }
+  }
 
   let conversation;
 
@@ -244,9 +267,127 @@ export async function saveVoiceTurn(
 
   await conversation.save();
 
+  if (parsed.data.sessionId) {
+    const now = new Date();
+    const update = await LiveSession.updateOne(
+      {
+        _id: parsed.data.sessionId,
+        user: user._id,
+        status: "active",
+        tokenExpiresAt: { $gt: now },
+        lastHeartbeatAt: { $gte: new Date(now.getTime() - 60_000) },
+      },
+      { $inc: { turnCount: 1 }, $set: { lastTurnAt: now } },
+    );
+    if (!update.modifiedCount) {
+      throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی پایان یافته است؛ دوباره متصل شو.");
+    }
+  }
+
   res.json({
     success: true,
     conversationId: String(conversation._id),
+    ...(parsed.data.sessionId ? { sessionId: parsed.data.sessionId } : {}),
     title: conversation.title,
+  });
+}
+
+
+const liveSessionIdSchema = z.object({
+  sessionId: z.string().regex(/^[a-f\d]{24}$/i),
+});
+
+export async function heartbeatLiveSession(req: Request, res: Response): Promise<void> {
+  const parsed = liveSessionIdSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, "INVALID_LIVE_SESSION_ID", "شناسه جلسه صوتی معتبر نیست.");
+  }
+
+  const user = res.locals.user as AuthUser;
+  const now = new Date();
+  const session = await LiveSession.findOneAndUpdate(
+    {
+      _id: parsed.data.sessionId,
+      user: user._id,
+      tokenExpiresAt: { $gt: now },
+      $or: [
+        { status: "active" },
+        { status: "issued", startExpiresAt: { $gt: now } },
+      ],
+    },
+    [{
+      $set: {
+        status: "active",
+        startedAt: { $ifNull: ["$startedAt", now] },
+        lastHeartbeatAt: now,
+      },
+    }],
+    { returnDocument: "after" },
+  );
+
+  if (!session) {
+    const owned = await LiveSession.findOne({ _id: parsed.data.sessionId, user: user._id })
+      .select("status tokenExpiresAt startExpiresAt");
+    if (!owned) {
+      throw new AppError(404, "LIVE_SESSION_NOT_FOUND", "جلسه صوتی پیدا نشد.");
+    }
+    throw new AppError(410, "LIVE_SESSION_EXPIRED", "مهلت شروع یا اعتبار جلسه صوتی تمام شده است.");
+  }
+
+  res.json({
+    success: true,
+    sessionId: String(session._id),
+    status: session.status,
+    tokenExpiresAt: session.tokenExpiresAt,
+    lastHeartbeatAt: session.lastHeartbeatAt,
+  });
+}
+
+export async function closeLiveSession(req: Request, res: Response): Promise<void> {
+  const parsed = liveSessionIdSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, "INVALID_LIVE_SESSION_ID", "شناسه جلسه صوتی معتبر نیست.");
+  }
+
+  const user = res.locals.user as AuthUser;
+  const now = new Date();
+  const session = await LiveSession.findOneAndUpdate(
+    {
+      _id: parsed.data.sessionId,
+      user: user._id,
+      status: { $in: ["issued", "active"] },
+    },
+    [{
+      $set: {
+        status: "ended",
+        endedAt: now,
+        durationMs: {
+          $cond: [
+            { $ifNull: ["$startedAt", false] },
+            { $max: [0, { $subtract: [now, "$startedAt"] }] },
+            0,
+          ],
+        },
+      },
+    }],
+    { returnDocument: "after" },
+  );
+
+  if (!session) {
+    const existing = await LiveSession.findOne({ _id: parsed.data.sessionId, user: user._id })
+      .select("status durationMs");
+    if (!existing) {
+      throw new AppError(404, "LIVE_SESSION_NOT_FOUND", "جلسه صوتی پیدا نشد.");
+    }
+    res.json({ success: true, sessionId: parsed.data.sessionId, status: existing.status, durationMs: existing.durationMs });
+    return;
+  }
+
+  res.json({
+    success: true,
+    sessionId: String(session._id),
+    status: session.status,
+    durationMs: session.durationMs,
+    turnCount: session.turnCount,
   });
 }

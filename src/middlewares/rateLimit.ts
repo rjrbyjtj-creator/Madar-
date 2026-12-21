@@ -38,3 +38,4 @@ export const aiSpeechLimiter = limiter({ windowMinutes: 10, limit: 15, sharedSco
 // Live token issuance and voice-turn quotas are shared across Render and Railway.
 export const aiLiveTokenLimiter = limiter({ windowMinutes: 10, limit: 8, sharedScope: "ai-live-token" });
 export const aiVoiceTurnLimiter = limiter({ windowMinutes: 10, limit: 30, sharedScope: "ai-voice-turn" });
+export const aiLiveSessionLimiter = limiter({ windowMinutes: 10, limit: 180, sharedScope: "ai-live-session" });
