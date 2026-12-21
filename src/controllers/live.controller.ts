@@ -29,6 +29,26 @@ type AuthUser = {
   role?: string;
 };
 
+
+const LIVE_HEARTBEAT_MAX_GAP_MS = 45_000;
+const LIVE_CLOSE_GRACE_MS = 25_000;
+
+function utcDayStart(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+async function getLiveUsageMs(userId: mongoose.Types.ObjectId, now: Date): Promise<number> {
+  const [usage] = await LiveSession.aggregate<{ totalMs: number }>([
+    { $match: { user: userId, createdAt: { $gte: utcDayStart(now) } } },
+    { $group: { _id: null, totalMs: { $sum: "$durationMs" } } },
+  ]);
+  return usage?.totalMs ?? 0;
+}
+
+function liveDailyLimitMs(): number {
+  return env.LIVE_DAILY_LIMIT_MINUTES * 60_000;
+}
+
 export async function createLiveToken(
   req: Request,
   res: Response,
@@ -58,6 +78,23 @@ export async function createLiveToken(
     witty: "خودمانی و بانمک باش و گاهی شوخی کوتاه، هوشمندانه و بی‌آزار کن؛ فقط وقتی فضا مناسب است. هرگز تمسخر نکن و دقت و وضوح را فدای شوخی نکن."
   } as const;
   const user = res.locals.user as AuthUser;
+  const nowForQuota = new Date();
+  const dailyLimitMs = liveDailyLimitMs();
+  if (dailyLimitMs > 0) {
+    const usedMs = await getLiveUsageMs(user._id, nowForQuota);
+    if (usedMs >= dailyLimitMs) {
+      throw new AppError(429, "LIVE_DAILY_QUOTA_EXCEEDED", "سهمیه روزانه گفتگوی زنده به پایان رسیده است.");
+    }
+  }
+  const activeSession = await LiveSession.findOne({
+    user: user._id,
+    status: "active",
+    lastHeartbeatAt: { $gte: new Date(nowForQuota.getTime() - 60_000) },
+    tokenExpiresAt: { $gt: nowForQuota },
+  }).select("_id");
+  if (activeSession) {
+    throw new AppError(409, "LIVE_SESSION_ALREADY_ACTIVE", "یک گفتگوی زنده دیگر برای این حساب فعال است.");
+  }
   let plannerContext = "";
   if (user?.role === "student") {
     try {
@@ -295,6 +332,13 @@ export async function heartbeatLiveSession(req: Request, res: Response): Promise
 
   const user = res.locals.user as AuthUser;
   const now = new Date();
+  const dailyLimitMs = liveDailyLimitMs();
+  const usedMs = dailyLimitMs > 0 ? await getLiveUsageMs(user._id, now) : 0;
+  if (dailyLimitMs > 0 && usedMs >= dailyLimitMs) {
+    throw new AppError(429, "LIVE_DAILY_QUOTA_EXCEEDED", "سهمیه روزانه گفتگوی زنده به پایان رسیده است.");
+  }
+
+  const remainingMs = dailyLimitMs > 0 ? dailyLimitMs - usedMs : LIVE_HEARTBEAT_MAX_GAP_MS;
   const session = await LiveSession.findOneAndUpdate(
     {
       _id: parsed.data.sessionId,
@@ -309,6 +353,18 @@ export async function heartbeatLiveSession(req: Request, res: Response): Promise
       $set: {
         status: "active",
         startedAt: { $ifNull: ["$startedAt", now] },
+        durationMs: {
+          $add: [
+            "$durationMs",
+            {
+              $min: [
+                remainingMs,
+                LIVE_HEARTBEAT_MAX_GAP_MS,
+                { $max: [0, { $subtract: [now, { $ifNull: ["$lastHeartbeatAt", now] }] }] },
+              ],
+            },
+          ],
+        },
         lastHeartbeatAt: now,
       },
     }],
@@ -328,6 +384,9 @@ export async function heartbeatLiveSession(req: Request, res: Response): Promise
     success: true,
     sessionId: String(session._id),
     status: session.status,
+    durationMs: session.durationMs,
+    dailyUsageMs: dailyLimitMs > 0 ? await getLiveUsageMs(user._id, now) : session.durationMs,
+    dailyLimitMs,
     tokenExpiresAt: session.tokenExpiresAt,
     lastHeartbeatAt: session.lastHeartbeatAt,
   });
@@ -341,6 +400,11 @@ export async function closeLiveSession(req: Request, res: Response): Promise<voi
 
   const user = res.locals.user as AuthUser;
   const now = new Date();
+  const dailyLimitMs = liveDailyLimitMs();
+  const usedMs = dailyLimitMs > 0 ? await getLiveUsageMs(user._id, now) : 0;
+  const remainingMs = dailyLimitMs > 0 ? Math.max(0, dailyLimitMs - usedMs) : LIVE_CLOSE_GRACE_MS;
+  const closeGraceMs = Math.min(LIVE_CLOSE_GRACE_MS, remainingMs);
+
   const session = await LiveSession.findOneAndUpdate(
     {
       _id: parsed.data.sessionId,
@@ -352,10 +416,15 @@ export async function closeLiveSession(req: Request, res: Response): Promise<voi
         status: "ended",
         endedAt: now,
         durationMs: {
-          $cond: [
-            { $ifNull: ["$startedAt", false] },
-            { $max: [0, { $subtract: [now, "$startedAt"] }] },
-            0,
+          $add: [
+            "$durationMs",
+            {
+              $min: [
+                closeGraceMs,
+                LIVE_CLOSE_GRACE_MS,
+                { $max: [0, { $subtract: [now, { $ifNull: ["$lastHeartbeatAt", now] }] }] },
+              ],
+            },
           ],
         },
       },
@@ -365,11 +434,17 @@ export async function closeLiveSession(req: Request, res: Response): Promise<voi
 
   if (!session) {
     const existing = await LiveSession.findOne({ _id: parsed.data.sessionId, user: user._id })
-      .select("status durationMs");
+      .select("status durationMs turnCount");
     if (!existing) {
       throw new AppError(404, "LIVE_SESSION_NOT_FOUND", "جلسه صوتی پیدا نشد.");
     }
-    res.json({ success: true, sessionId: parsed.data.sessionId, status: existing.status, durationMs: existing.durationMs });
+    res.json({
+      success: true,
+      sessionId: parsed.data.sessionId,
+      status: existing.status,
+      durationMs: existing.durationMs,
+      turnCount: existing.turnCount,
+    });
     return;
   }
 

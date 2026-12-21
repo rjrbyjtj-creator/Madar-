@@ -28,6 +28,7 @@ const liveSessionSchema = new Schema(
 // Keep short-lived session metadata for diagnostics, then let MongoDB clean it up.
 liveSessionSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0, name: "live_session_purge_ttl" });
 liveSessionSchema.index({ user: 1, createdAt: -1 }, { name: "live_session_user_created" });
+liveSessionSchema.index({ user: 1, createdAt: 1, status: 1 }, { name: "live_session_usage_daily" });
 
 export const LiveSession =
   mongoose.models.LiveSession ?? mongoose.model("LiveSession", liveSessionSchema);
