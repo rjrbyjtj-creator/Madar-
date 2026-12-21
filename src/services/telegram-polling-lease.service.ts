@@ -39,6 +39,7 @@ export async function withTelegramPollingLease(
   else stopSignal.addEventListener("abort", abortFromStop, { once: true });
 
   const canContinue = () => !controller.signal.aborted && isRunning();
+  let leaseWaitDiagnosticLogged = false;
 
   const acquire = async (): Promise<boolean> => {
     const now = new Date();
@@ -50,7 +51,26 @@ export async function withTelegramPollingLease(
       );
       return result.matchedCount === 1 || result.upsertedCount === 1;
     } catch (error) {
-      if ((error as { code?: number }).code === 11000) return false;
+      if ((error as { code?: number }).code === 11000) {
+        if (!leaseWaitDiagnosticLogged) {
+          leaseWaitDiagnosticLogged = true;
+          try {
+            const existing = await collection.findOne(
+              { leaseKey: leaseId },
+              { projection: { expiresAt: 1 } },
+            );
+            const expiresAt = existing?.expiresAt;
+            const expiryType = expiresAt instanceof Date ? "date" : expiresAt === null ? "null" : typeof expiresAt;
+            const remainingMs = expiresAt instanceof Date ? Math.round(expiresAt.getTime() - Date.now()) : null;
+            console.info(
+              `[${botName}] existing lease diagnostic: expiryType=${expiryType}, remainingMs=${remainingMs === null ? "unknown" : remainingMs}`,
+            );
+          } catch {
+            console.warn(`[${botName}] existing lease diagnostic could not be read`);
+          }
+        }
+        return false;
+      }
       throw error;
     }
   };
