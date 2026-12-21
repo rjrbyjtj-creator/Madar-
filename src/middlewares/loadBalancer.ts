@@ -2,12 +2,14 @@ import type { NextFunction, Request, Response } from "express";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { env } from "../config/env.js";
+import { createPeerHealthHeaders } from "../utils/peer-health.js";
 
 const HOP_HEADER = "x-madar-gateway-hop";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 let peerHealthCheckedAt = 0;
 let peerIsHealthy = false;
 let peerHealthPromise: Promise<boolean> | null = null;
+let peerHealthState: "unknown" | "healthy" | "unhealthy" = "unknown";
 const clusterFingerprint = createHash("sha256")
   .update(env.MONGODB_URI + "|" + env.TURSO_DATABASE_URL + "|" + env.JWT_SECRET)
   .digest("hex")
