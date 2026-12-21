@@ -43,23 +43,37 @@ export class MongoRateLimitStore implements Store {
     const now = new Date();
     const nextResetAt = new Date(now.getTime() + this.windowMs);
     const expired = { $lte: [{ $ifNull: ["$resetAt", new Date(0)] }, now] };
-    const result = await this.collection.findOneAndUpdate(
-      { _id: this.documentId(key) },
-      [{
-        $set: {
-          scope: this.scope,
-          hits: {
-            $cond: [
-              expired,
-              1,
-              { $add: [{ $ifNull: ["$hits", 0] }, 1] },
-            ],
-          },
-          resetAt: { $cond: [expired, nextResetAt, "$resetAt"] },
+    const filter = { _id: this.documentId(key) };
+    const update = [{
+      $set: {
+        scope: this.scope,
+        hits: {
+          $cond: [
+            expired,
+            1,
+            { $add: [{ $ifNull: ["$hits", 0] }, 1] },
+          ],
         },
-      }],
-      { upsert: true, returnDocument: "after" },
-    );
+        resetAt: { $cond: [expired, nextResetAt, "$resetAt"] },
+      },
+    }];
+    let result;
+    try {
+      result = await this.collection.findOneAndUpdate(
+        filter,
+        update,
+        { upsert: true, returnDocument: "after" },
+      );
+    } catch (error) {
+      // Two backend nodes may race to create the same first counter document.
+      // The unique _id lets one win; retry the atomic update against that document.
+      if ((error as { code?: number }).code !== 11000) throw error;
+      result = await this.collection.findOneAndUpdate(
+        filter,
+        update,
+        { upsert: false, returnDocument: "after" },
+      );
+    }
 
     const document = (result as any)?.value ?? result;
     return {
