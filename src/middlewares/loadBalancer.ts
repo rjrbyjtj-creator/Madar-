@@ -10,6 +10,8 @@ let peerHealthCheckedAt = 0;
 let peerIsHealthy = false;
 let peerHealthPromise: Promise<boolean> | null = null;
 let peerHealthState: "unknown" | "healthy" | "unhealthy" = "unknown";
+const peerHost = env.PEER_BACKEND_URL ? new URL(env.PEER_BACKEND_URL).host : "unset";
+console.info(`[PEER_HEALTH] config role=${env.BACKEND_ROLE} enabled=${env.LOAD_BALANCER_ENABLED} peer=${peerHost}`);
 const clusterFingerprint = createHash("sha256")
   .update(env.MONGODB_URI + "|" + env.TURSO_DATABASE_URL + "|" + env.JWT_SECRET)
   .digest("hex")
@@ -76,12 +78,14 @@ async function checkPeerHealth(): Promise<boolean> {
         clusterFingerprint?: string;
       };
       const expectedRole = env.BACKEND_ROLE === "railway" ? "render" : "railway";
-      peerIsHealthy =
-        health.role === expectedRole &&
-        health.clusterFingerprint === clusterFingerprint;
+      const roleMatches = health.role === expectedRole;
+      const fingerprintMatches = health.clusterFingerprint === clusterFingerprint;
+      peerIsHealthy = roleMatches && fingerprintMatches;
       const nextState = peerIsHealthy ? "healthy" : "unhealthy";
       if (peerHealthState !== nextState) {
-        console.info(`[PEER_HEALTH] peer ${nextState} (expected role: ${expectedRole})`);
+        console.info(
+          `[PEER_HEALTH] peer ${nextState} (expected role=${expectedRole}, actual role=${health.role ?? "missing"}, clusterMatch=${fingerprintMatches})`,
+        );
         peerHealthState = nextState;
       }
       return peerIsHealthy;
