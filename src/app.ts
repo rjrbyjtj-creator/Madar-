@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
 import helmet from "helmet";
@@ -7,9 +8,14 @@ import { apiLimiter } from "./middlewares/rateLimit.js";
 import { requestLogger } from "./middlewares/requestLogger.js";
 import { loadBalancerProxy } from "./middlewares/loadBalancer.js";
 import { apiRouter } from "./routes/index.js";
+import { verifyPeerHealthRequest } from "./utils/peer-health.js";
 
 const EXTRA_ORIGINS = ["https://rjrbyjtj-creator.github.io"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const clusterFingerprint = createHash("sha256")
+  .update(env.MONGODB_URI + "|" + env.TURSO_DATABASE_URL + "|" + env.JWT_SECRET)
+  .digest("hex")
+  .slice(0, 16);
 
 function isAllowedOrigin(origin: string): boolean {
   if (EXTRA_ORIGINS.includes(origin)) return true;
@@ -49,6 +55,20 @@ export function createApp() {
   // Public liveness response intentionally exposes no deployment or secret-derived metadata.
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ status: "ok" });
+  });
+
+  // Authenticated peer-only health check; sensitive cluster metadata never appears on public /health.
+  app.get("/internal/peer-health", (req: Request, res: Response) => {
+    const valid = verifyPeerHealthRequest(
+      env.JWT_SECRET,
+      req.get("x-madar-peer-timestamp"),
+      req.get("x-madar-peer-signature"),
+    );
+    if (!valid) {
+      res.status(404).json({ status: "not_found" });
+      return;
+    }
+    res.json({ status: "ok", role: env.BACKEND_ROLE, clusterFingerprint });
   });
 
   // Route each API request to one node only; the peer skips re-routing.
