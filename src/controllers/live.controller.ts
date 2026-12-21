@@ -385,7 +385,7 @@ export async function heartbeatLiveSession(req: Request, res: Response): Promise
     sessionId: String(session._id),
     status: session.status,
     durationMs: session.durationMs,
-    dailyUsageMs: usedMs + Math.max(0, session.durationMs - (await LiveSession.findById(session._id).select("durationMs").then((d) => d?.durationMs ?? session.durationMs))),
+    dailyUsageMs: dailyLimitMs > 0 ? await getLiveUsageMs(user._id, now) : session.durationMs,
     dailyLimitMs,
     tokenExpiresAt: session.tokenExpiresAt,
     lastHeartbeatAt: session.lastHeartbeatAt,
