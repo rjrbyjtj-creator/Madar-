@@ -209,7 +209,6 @@ export async function saveVoiceTurn(
       user: user._id,
       status: "active",
       tokenExpiresAt: { $gt: now },
-      lastHeartbeatAt: { $gte: new Date(now.getTime() - 60_000) },
     }).select("_id");
     if (!session) {
       throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی فعال نیست یا اتصال آن نیاز به بازیابی دارد.");
@@ -275,8 +274,7 @@ export async function saveVoiceTurn(
         user: user._id,
         status: "active",
         tokenExpiresAt: { $gt: now },
-        lastHeartbeatAt: { $gte: new Date(now.getTime() - 60_000) },
-      },
+        },
       { $inc: { turnCount: 1 }, $set: { lastTurnAt: now } },
     );
     if (!update.modifiedCount) {
