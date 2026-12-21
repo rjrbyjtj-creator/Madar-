@@ -66,6 +66,7 @@ export async function withTelegramPollingLease(
       await waitForRetry(ACQUIRE_RETRY_MS, controller.signal);
     }
     if (!acquired || !canContinue()) return;
+    console.info(`[${botName}] polling lease acquired`);
 
     let heartbeatRunning = false;
     let heartbeatTask: Promise<void> | null = null;
@@ -104,7 +105,10 @@ export async function withTelegramPollingLease(
     stopSignal.removeEventListener("abort", abortFromStop);
     if (acquired) {
       try {
-        await collection.deleteOne({ leaseKey: leaseId, ownerId });
+        const released = await collection.deleteOne({ leaseKey: leaseId, ownerId });
+        if (released.deletedCount === 1) {
+          console.info(`[${botName}] polling lease released`);
+        }
       } catch (error) {
         console.error(`[${botName}] could not release polling lease:`, error instanceof Error ? error.message : error);
       }
