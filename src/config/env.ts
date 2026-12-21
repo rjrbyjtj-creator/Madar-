@@ -46,6 +46,8 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
   GEMINI_TTS_MODEL: z.string().min(1).default("gemini-3.1-flash-tts-preview"),
   GEMINI_LIVE_MODEL: z.string().min(1).default("gemini-3.8-live"),
+  // 0 disables enforcement while usage metering remains enabled.
+  LIVE_DAILY_LIMIT_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
 });
 
 const parsed = envSchema.safeParse(process.env);
