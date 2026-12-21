@@ -181,7 +181,7 @@ export async function createLiveToken(
 
 const voiceTurnSchema = z.object({
   conversationId: z.string().optional(),
-  sessionId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+  sessionId: z.string().regex(/^[a-f\d]{24}$/i),
   userText: z.string().trim().min(1).max(2500),
   modelText: z.string().trim().min(1).max(8000),
 });
@@ -202,17 +202,17 @@ export async function saveVoiceTurn(
 
   const user = res.locals.user as AuthUser;
 
-  if (parsed.data.sessionId) {
-    const now = new Date();
-    const session = await LiveSession.findOne({
-      _id: parsed.data.sessionId,
-      user: user._id,
-      status: "active",
-      tokenExpiresAt: { $gt: now },
-    }).select("_id");
-    if (!session) {
-      throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی فعال نیست یا اتصال آن نیاز به بازیابی دارد.");
-    }
+  const now = new Date();
+  const sessionFilter = {
+    _id: parsed.data.sessionId,
+    user: user._id,
+    status: "active" as const,
+    tokenExpiresAt: { $gt: now },
+    lastHeartbeatAt: { $gte: new Date(now.getTime() - 60_000) },
+  };
+  const session = await LiveSession.findOne(sessionFilter).select("_id");
+  if (!session) {
+    throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی فعال نیست یا اتصال آن نیاز به بازیابی دارد.");
   }
 
   let conversation;
@@ -266,20 +266,12 @@ export async function saveVoiceTurn(
 
   await conversation.save();
 
-  if (parsed.data.sessionId) {
-    const now = new Date();
-    const update = await LiveSession.updateOne(
-      {
-        _id: parsed.data.sessionId,
-        user: user._id,
-        status: "active",
-        tokenExpiresAt: { $gt: now },
-        },
-      { $inc: { turnCount: 1 }, $set: { lastTurnAt: now } },
-    );
-    if (!update.modifiedCount) {
-      throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی پایان یافته است؛ دوباره متصل شو.");
-    }
+  const turnUpdate = await LiveSession.updateOne(
+    { ...sessionFilter, lastHeartbeatAt: { $gte: new Date(Date.now() - 60_000) } },
+    { $inc: { turnCount: 1 }, $set: { lastTurnAt: new Date() } },
+  );
+  if (!turnUpdate.modifiedCount) {
+    throw new AppError(409, "LIVE_SESSION_NOT_ACTIVE", "جلسه صوتی پایان یافته است؛ دوباره متصل شو.");
   }
 
   res.json({
