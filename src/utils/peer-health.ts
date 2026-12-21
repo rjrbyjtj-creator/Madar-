@@ -24,7 +24,7 @@ export function verifyPeerHealthRequest(
   signature: string | undefined,
   now = Date.now(),
 ): boolean {
-  if (!timestamp || !/^\\d{13}$/.test(timestamp)) return false;
+  if (!timestamp || !/^\d{13}$/.test(timestamp)) return false;
   if (!signature || !/^[a-f0-9]{64}$/i.test(signature)) return false;
 
   const parsedTimestamp = Number(timestamp);
