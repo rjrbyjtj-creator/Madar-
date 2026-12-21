@@ -181,7 +181,7 @@ export async function createLiveToken(
 
 const voiceTurnSchema = z.object({
   conversationId: z.string().optional(),
-  sessionId: z.string().regex(/^[a-f\\d]{24}$/i).optional(),
+  sessionId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   userText: z.string().trim().min(1).max(2500),
   modelText: z.string().trim().min(1).max(8000),
 });
@@ -294,7 +294,7 @@ export async function saveVoiceTurn(
 
 
 const liveSessionIdSchema = z.object({
-  sessionId: z.string().regex(/^[a-f\\d]{24}$/i),
+  sessionId: z.string().regex(/^[a-f\d]{24}$/i),
 });
 
 export async function heartbeatLiveSession(req: Request, res: Response): Promise<void> {
