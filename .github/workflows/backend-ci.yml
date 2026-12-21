@@ -16,13 +16,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Apply compatible dependency security fixes
-        run: npm audit fix --package-lock-only
-      - name: Upload refreshed lockfile for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: audit-fixed-package-lock
-          path: package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Report dependency audit details
