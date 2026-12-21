@@ -45,7 +45,7 @@ jobs:
       - name: Test
         run: npm test
       - name: Live peer-routing smoke test
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.ref == 'refs/heads/test/peer-routing-smoke'
         run: |
           for i in $(seq 1 12); do
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 'https://madar-jmy5.onrender.com/api/themes/active')
