@@ -29,3 +29,12 @@ test("accepts bounded Chrome tab navigation, inspection, and textbox proposals",
   assert.equal(parseOrbitActionProposal({ action: "browser_fill_textbox", target_id: "tab-123", index: 60, text: "x", reason: "bad" }), null);
   assert.equal(parseOrbitActionProposal({ action: "browser_fill_textbox", target_id: "tab-123", index: 0, text: "x".repeat(5001), reason: "bad" }), null);
 });
+
+test("requires a bounded recipient-and-message confirmation for browser button clicks", () => {
+  const valid = { action: "browser_click_control", target_id: "tab-123", index: 1, label: "ارسال", confirmation: "گیرنده: سارا | متن پیام: سلام، حالت چطوره؟", reason: "ارسال پیام درخواستی کاربر" };
+  assert.equal(parseOrbitActionProposal(valid)?.action, "browser_click_control");
+  assert.equal(parseOrbitActionProposal({ ...valid, confirmation: "ارسال" }), null);
+  assert.equal(parseOrbitActionProposal({ ...valid, index: 60 }), null);
+  assert.equal(parseOrbitActionProposal({ ...valid, label: "" }), null);
+  assert.equal(parseOrbitActionProposal({ ...valid, shell: "not-allowed" }), null);
+});
