@@ -43,6 +43,7 @@ const chatSchema = z.object({
   orbitAppMode: z.boolean().optional(),
   orbitBrowserMode: z.boolean().optional(),
   orbitPythonMode: z.boolean().optional(),
+  orbitPythonContext: z.string().max(12_000).optional(),
   orbitBrowserContext: z.string().max(24_000).optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
