@@ -39,6 +39,10 @@ const chatSchema = z.object({
   localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
   screenFrame: z.string().max(1_500_000).regex(/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/).optional(),
+  orbitActionMode: z.boolean().optional(),
+  orbitAppMode: z.boolean().optional(),
+  orbitBrowserMode: z.boolean().optional(),
+  orbitBrowserContext: z.string().max(24_000).optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
   message: "A user message is required.",
@@ -916,7 +920,7 @@ async function buildStudyFilesContext(): Promise<string> {
 
   console.info("[STUDY_FILES] ai-context", { count: rows.length });
   return [
-    "فهرست فایل‌های آموزشی فعال و قابل دسترس در کتابخانه مشترک مدار (داده واقعی پایگاه داده):",
+    "فهرست فایل‌های آموزشی فعال و قابل دسترس در کتابخانه مشترک REPLIK (داده واقعی پایگاه داده):",
     rows.length ? JSON.stringify(rows).slice(0, 14000) : "در حال حاضر هیچ فایل فعالی ثبت نشده است.",
     "این اطلاعات فقط برای پاسخ به پرسش درباره فایل‌ها و منابع درسی است. فقط فایل‌هایی را معرفی کن که در این فهرست وجود دارند؛ نام، درس و توضیحات را حدس نزن. اگر کاربر خواست فهرست فایل‌ها را ببیند، فایل‌ها را مرتب و خوانا بر اساس درس فهرست کن. وجود فایل به معنی امکان خواندن محتوای PDF نیست؛ فقط مشخصات فهرست در دسترس توست.",
   ].join("\\n");
@@ -992,8 +996,8 @@ async function buildStudentProfileContext(
   }));
 
   return [
-    "=== هویت، مأموریت و قواعد ثابت دستیار مدار ===",
-    "مدار (Madar) در این سامانه یک پلتفرم و فضای آموزشی دیجیتال برای دانش‌آموزان است؛ ابزارهایی مانند گفت‌وگوی هوشمند، برنامه‌ریزی درسی، سوابق تحصیلی، آزمون‌ها و منابع آموزشی را یکپارچه می‌کند. بدون داده معتبر ادعا نکن که مدار یک مدرسه یا مؤسسه حضوری مشخص است.",
+    "=== هویت، مأموریت و قواعد ثابت دستیار ORBIT در REPLIK ===",
+    "REPLIK یک پلتفرم و فضای آموزشی دیجیتال برای دانش‌آموزان است؛ ابزارهایی مانند گفت‌وگوی هوشمند ORBIT، برنامه‌ریزی درسی، سوابق تحصیلی، آزمون‌ها و منابع آموزشی را یکپارچه می‌کند. بدون داده معتبر ادعا نکن که REPLIK یک مدرسه یا مؤسسه حضوری مشخص است.",
     "نقش تو: دستیار و مشاور آموزشی شخصی دانش‌آموز؛ باید به فهم درس‌ها، تحلیل روند پیشرفت، پیدا کردن نقاط قوت و ضعف، برنامه‌ریزی واقع‌بینانه و آماده‌شدن برای آزمون‌ها کمک کنی.",
     "پیشنهادها را بر پایه داده‌های واقعی همین حساب ارائه کن. نمره‌ها، ترازها، درصد تسلط، تعداد تست‌ها، برنامه‌ها و آزمون‌های ثبت‌شده را از هم تفکیک کن. داده ثبت‌شده را هرگز با پیشنهاد خودت مخلوط نکن.",
     "اگر داده کافی نیست، صریح بگو چه چیزی ثبت نشده و فقط یک سؤال روشن‌کننده و ضروری بپرس. هیچ نمره، آزمون، تاریخ، مدرسه، درس یا سابقه‌ای را حدس نزن.",
@@ -1013,7 +1017,7 @@ async function buildStudentProfileContext(
     academicData ? JSON.stringify(academicData).slice(0, 12500) : "هنوز سابقه تحصیلی در پروفایل ثبت نشده است.",
     "گزارش‌های پایدار مشاور شامل ویدئوهای آموزشی ماز، تکالیف، نمره‌ها و آزمون‌های آزمایشی (آخرین ۶۰ رکورد ثبت‌شده):",
     advisorRecords.length ? JSON.stringify(advisorRecords).slice(0, 10000) : "هنوز گزارشی در حافظه مشاور ثبت نشده است.",
-    "گزارش ویدئوهای ماز به‌صورت دستی توسط دانش‌آموز در مدار ثبت می‌شود؛ این داده به معنی اتصال مستقیم یا دریافت خودکار اطلاعات از سامانه ماز نیست.",
+    "گزارش ویدئوهای ماز به‌صورت دستی توسط دانش‌آموز در REPLIK ثبت می‌شود؛ این داده به معنی اتصال مستقیم یا دریافت خودکار اطلاعات از سامانه ماز نیست.",
     "آزمون‌های آینده منتشرشده در سامانه (داده واقعی):",
     upcomingExams.length ? JSON.stringify(upcomingExams.map((exam) => ({
       title: exam.title, subject: exam.subject, grade: exam.grade,
@@ -1362,7 +1366,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   );
   const hasRetrievedBankChunks = Boolean(
     /\[منبع\s+\d+\s+\|\s*نوع:\s*بانک سؤال/i.test(examKnowledgeContext ?? "") ||
-    examBankContext.includes("نمونه‌های مرتبط از بانک سؤال اختصاصی مدار"),
+    examBankContext.includes("نمونه‌های مرتبط از بانک سؤال اختصاصی REPLIK"),
   );
   // Gemini can inspect the uploaded source PDFs directly. Other providers must
   // have actual extracted book text and question-bank excerpts in their prompt.
@@ -1389,6 +1393,13 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
+    // The model can propose app/navigation actions with app permission, or
+    // visual pointer actions only when the user shared a screen frame.
+    orbitActionMode: Boolean(parsed.data.orbitActionMode && selectedProvider === "gemini" &&
+      (parsed.data.orbitAppMode || parsed.data.orbitBrowserMode || parsed.data.screenFrame)),
+    orbitAppMode: Boolean(parsed.data.orbitAppMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
+    orbitBrowserMode: Boolean(parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
+    orbitBrowserContext: parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini" ? parsed.data.orbitBrowserContext : undefined,
     localDate: parsed.data.localDate,
     studentProfileContext,
     articleWriterContext: examGenerationMode ? [
@@ -1447,7 +1458,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
           : conversationDocuments.length || textbookPdfAttachment
             ? selectedProvider === "gemini"
               ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, selectedGeminiModelId, requestedExamQuestionCount, requestedExamTotalScore)
-              : { text: JSON.stringify({ clarification: "برای تحلیل PDF پیوست‌شده در همین گفتگو، فعلاً باید Gemini را انتخاب کنی. برای استفاده از مدل‌های دیگر، فایل کتاب و بانک سؤال باید در کتابخانه متنیِ قابل بازیابی مدار موجود باشند." }) }
+              : { text: JSON.stringify({ clarification: "برای تحلیل PDF پیوست‌شده در همین گفتگو، فعلاً باید Gemini را انتخاب کنی. برای استفاده از مدل‌های دیگر، فایل کتاب و بانک سؤال باید در کتابخانه متنیِ قابل بازیابی REPLIK موجود باشند." }) }
             : await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : selectedProvider === "huggingface" ? HUGGINGFACE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
       : selectedProvider === "groq"
       ? await generateGroqReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? env.GROQ_MODEL) as typeof GROQ_MODEL_IDS[number])
@@ -1515,11 +1526,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
         const examData = { ...validated.data, totalScore: targetTotalScore, questions, studentName: "" };
         const html = await renderExamPaperHtml(examData);
         const slug = validated.data.subject.replace(/[^\p{L}\p{N}-]+/gu, "-").slice(0, 36) || "exam";
-        examPaper = { filename: "madar-" + slug + "-exam.html", html };
+        examPaper = { filename: "replik-" + slug + "-exam.html", html };
         let answerHtml = "";
         if (isDetailedAnswerKeyRequested(examPromptMessage)) {
           answerHtml = await renderExamAnswerKeyHtml(examData, validated.data.answerKey ?? []);
-          answerKeyPaper = { filename: "madar-" + slug + "-answer-key.html", html: answerHtml };
+          answerKeyPaper = { filename: "replik-" + slug + "-answer-key.html", html: answerHtml };
         }
         libraryExamPayload = {
           title: validated.data.examTitle,
@@ -1546,6 +1557,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   }
   let planProposal: z.infer<typeof planDraftSchema> | undefined = aiResult.planProposal;
   const planDeletionProposal = aiResult.planDeletionProposal;
+  const orbitActionProposal = "orbitActionProposal" in aiResult ? aiResult.orbitActionProposal : undefined;
   const draftMatch = reply.match(/<MADAR_PLAN_DRAFT>([\s\S]*?)<\/MADAR_PLAN_DRAFT>/);
   if (draftMatch) {
     try {
@@ -1595,6 +1607,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     reply,
     ...(planProposal ? { planProposal } : {}),
     ...(planDeletionProposal ? { planDeletionProposal } : {}),
+    ...(orbitActionProposal ? { orbitActionProposal } : {}),
     ...(examPaper ? { examPaper } : {}), ...(answerKeyPaper ? { answerKeyPaper } : {}),
     model: examGenerationMode && (conversationDocuments.length || textbookPdfAttachment) ? "gemini" : selectedProvider,
     conversationId,
