@@ -284,7 +284,7 @@ export async function generateGeminiReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
-    orbitActionMode?: boolean;
+    orbitActionMode?: boolean;\n    orbitAppMode?: boolean;
   },
   selectedModel?: (typeof GEMINI_MODEL_IDS)[number],
 ): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
@@ -344,7 +344,11 @@ export async function generateGeminiReply(
       "ابزار فقط پیشنهاد می‌سازد و هرگز حرکت یا کلیک واقعی اجرا نمی‌کند. هیچ‌گاه ادعا نکن اقدامی انجام شده است.",
       "اگر هدف دیداری، کنترل موردنظر یا مختصات روشن نیست، ابزار را فراخوانی نکن و سؤال روشن‌کننده بپرس.",
       "برای کلیک، هدف باید در تصویر واضح و بدون ابهام باشد؛ از پیشنهاد کلیک روی دکمه‌های حساس مانند پرداخت، حذف دائمی، ارسال عمومی یا تأیید امنیتی خودداری کن.",
-      "هیچ زنجیره چندمرحله‌ای، تایپ متن، اجرای فرمان، یا اقدام خارج از حرکت نشانگر و کلیک اصلی پیشنهاد نده.",
+      "هیچ زنجیره چندمرحله‌ای، تایپ متن یا اجرای فرمان آزاد پیشنهاد نده.",
+      ...(student.orbitAppMode ? [
+        "مجوز پیشنهاد اجرای برنامه فعال است؛ اگر کاربر صریحاً خواست برنامه‌ای باز شود، فقط از open_app با شناسه مجاز استفاده کن. برای جست‌وجوی صریح از google_search و برای بازکردن نشانی مشخص از open_url استفاده کن.",
+        "بدون درخواست صریح کاربر هیچ برنامه‌ای باز نکن و هرگز اقدام حساس یا ارسال پیام را پیشنهاد نده.",
+      ].join("\\n") : "بدون تصویر مشترک‌شده هیچ پیشنهاد حرکت موس یا کلیک نساز."),
     ].join("\\n") : "",
     student.availableFilesContext ?? "",
     student.availableFilesContext?.includes("منابع بازیابی‌شده از کتابخانه خصوصی Robo-Knowledge")
