@@ -287,6 +287,7 @@ export async function generateGeminiReply(
     orbitActionMode?: boolean;
     orbitAppMode?: boolean;
     orbitBrowserMode?: boolean;
+    orbitPythonMode?: boolean;
     orbitBrowserContext?: string;
   },
   selectedModel?: (typeof GEMINI_MODEL_IDS)[number],
@@ -346,6 +347,11 @@ export async function generateGeminiReply(
       : "",
     plannerInstruction,
     student.orbitActionMode ? [
+      ...(student.orbitPythonMode ? [
+        "ابزار محاسباتی run_python در یک Worker محلی WebAssembly در اختیار توست. فقط برای درخواست محاسبه، بررسی عددی، تحلیل داده یا اعتبارسنجی ریاضی که اجرای کد واقعاً ارزش افزوده دارد از آن استفاده کن؛ برای پاسخ‌های ساده و توضیح مفهومی کد نساز.",
+        "کد باید کوتاه، خوانا، آموزشی و مستقل باشد. از import، فایل، شبکه، shell، subprocess، دسترسی سیستم‌عامل، JavaScript یا تلاش برای دور زدن محدودیت‌ها استفاده نکن. ماژول‌های math، statistics، fractions، decimal، numpy با نام np و sympy با نام sp از قبل در محیط محدود آماده‌اند؛ از آن‌ها بدون import استفاده کن.",
+        "فقط یک پیشنهاد run_python در هر نوبت بساز. اجرای آن پس از تأیید صریح کاربر انجام می‌شود و تا پیش از دریافت نتیجه هرگز ادعا نکن کد اجرا شده است."
+      ] : []),
       student.orbitAppMode
         ? "مجوز پیشنهاد اجرای برنامه‌ها فعال است؛ ممکن است در این پیام تصویر صفحه‌ای وجود نداشته باشد."
         : student.orbitBrowserMode
