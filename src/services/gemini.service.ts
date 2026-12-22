@@ -2,7 +2,43 @@ import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
+import { z } from "zod";
 import { executePlannerTool, plannerToolDeclarations, type PlannerProposal, type PlannerDeletionProposal } from "./planner-tools.service.js";
+
+export type OrbitActionProposal =
+  | { action: "move_pointer"; x: number; y: number; target: string; reason: string }
+  | { action: "click_primary"; target: string; reason: string };
+
+const orbitActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("move_pointer"),
+    x: z.number().int().min(0).max(1000),
+    y: z.number().int().min(0).max(1000),
+    target: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(200),
+  }).strict(),
+  z.object({
+    action: z.literal("click_primary"),
+    target: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(200),
+  }).strict(),
+]);
+
+const orbitActionToolDeclaration = {
+  name: "propose_orbit_action",
+  description: "فقط وقتی کاربر صریحاً درخواست انجام یک کار با نشانگر موس داده و تصویر صفحه در همین پیام موجود است، یک پیشنهاد تک‌مرحله‌ای برای حرکت نشانگر یا کلیک بساز. این ابزار هیچ اقدامی اجرا نمی‌کند. مختصات حرکت را به‌صورت درصد هزارم از گوشه بالا-چپ تصویر مشترک‌شده (۰ تا ۱۰۰۰) بده. هرگز برای کلیک بدون هدف دیداری روشن پیشنهاد نده. اگر صفحه مبهم است سؤال بپرس.",
+  parametersJsonSchema: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["move_pointer", "click_primary"] },
+      x: { type: "integer", minimum: 0, maximum: 1000, description: "مختصات افقی نرمال‌شده؛ فقط برای move_pointer" },
+      y: { type: "integer", minimum: 0, maximum: 1000, description: "مختصات عمودی نرمال‌شده؛ فقط برای move_pointer" },
+      target: { type: "string", description: "توصیف کوتاه هدف قابل مشاهده در تصویر" },
+      reason: { type: "string", description: "دلیل کوتاه این اقدام" },
+    },
+    required: ["action", "target", "reason"],
+  },
+} as const;
 
 export type GeminiMessage = {
   role: "user" | "model";
@@ -185,9 +221,14 @@ async function callModel(
   studentId?: mongoose.Types.ObjectId,
   apiKey?: string,
   allowPlannerTools = false,
-): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
+  allowOrbitActionTools = false,
+): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   const ai = createAI(timeoutMs, apiKey);
-  const tools = studentId && allowPlannerTools ? [{ functionDeclarations: [...plannerToolDeclarations] }] : undefined;
+  const functionDeclarations = [
+    ...(studentId && allowPlannerTools ? [...plannerToolDeclarations] : []),
+    ...(allowOrbitActionTools ? [orbitActionToolDeclaration] : []),
+  ];
+  const tools = functionDeclarations.length ? [{ functionDeclarations }] : undefined;
   const examJsonMode = systemInstruction.includes("حالت طراحی آزمون تشریحی فعال است");
   const config: Record<string, unknown> = {
     systemInstruction,
@@ -199,9 +240,10 @@ async function callModel(
   let response = await ai.models.generateContent({ model, contents, config } as never);
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
+  let orbitActionProposal: OrbitActionProposal | undefined;
 
-  // Execute a bounded number of model tool rounds; tools are scoped to the authenticated student.
-  for (let round = 0; round < 3 && studentId; round += 1) {
+  // Execute bounded tool rounds. ORBIT tools only create a typed proposal; they never control the desktop.
+  for (let round = 0; round < 3 && (studentId || allowOrbitActionTools); round += 1) {
     const candidate = response.candidates?.[0];
     const modelContent = candidate?.content;
     const calls = response.functionCalls ?? [];
@@ -211,6 +253,20 @@ async function callModel(
     for (const call of calls) {
       const name = call.name ?? "";
       const args = call.args ?? {};
+      if (name === "propose_orbit_action" && allowOrbitActionTools) {
+        const parsedAction = orbitActionSchema.safeParse(args);
+        if (parsedAction.success) {
+          orbitActionProposal = parsedAction.data;
+          functionResponses.push({ functionResponse: { name, response: { ok: true, proposal_only: true, message: "پیشنهاد ثبت شد؛ هیچ اقدامی اجرا نشده و تأیید کاربر لازم است." } } });
+        } else {
+          functionResponses.push({ functionResponse: { name, response: { ok: false, error: "پیشنهاد اقدام معتبر نیست." } } });
+        }
+        continue;
+      }
+      if (!studentId) {
+        functionResponses.push({ functionResponse: { name, response: { ok: false, error: "این ابزار برای این نشست در دسترس نیست." } } });
+        continue;
+      }
       const executed = await executePlannerTool(name, args, studentId);
       if (executed.proposal) proposal = executed.proposal;
       if (executed.deletionProposal) deletionProposal = executed.deletionProposal;
@@ -244,6 +300,7 @@ async function callModel(
     text: finalResult.text || (proposal ? "پیش‌نویس برنامه آماده شد؛ لطفاً آن را بررسی و تأیید کن." : deletionProposal ? "پیش‌نویس حذف آماده شد؛ لطفاً موارد را بررسی و تأیید کن." : ""),
     ...(proposal ? { planProposal: proposal } : {}),
     ...(deletionProposal ? { planDeletionProposal: deletionProposal } : {}),
+    ...(orbitActionProposal ? { orbitActionProposal } : {}),
   };
 }
 
@@ -261,9 +318,10 @@ export async function generateGeminiReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    orbitActionMode?: boolean;
   },
   selectedModel?: (typeof GEMINI_MODEL_IDS)[number],
-): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
+): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   if (selectedModel && !GEMINI_MODEL_IDS.includes(selectedModel)) {
     throw new AppError(400, "INVALID_GEMINI_MODEL", "مدل انتخاب‌شده Gemini معتبر نیست.");
   }
@@ -382,7 +440,7 @@ export async function generateGeminiReply(
     const started = Date.now();
     console.info("[AI] Gemini request started:", model, "keySlot=", ((nextGeminiKeyIndex + keyAttempt) % apiKeys.length) + 1, "timeout=", timeoutMs);
     try {
-      const { text, finishReason, blocked, planProposal, planDeletionProposal } = await callModel(
+      const { text, finishReason, blocked, planProposal, planDeletionProposal, orbitActionProposal } = await callModel(
         model,
         attemptTimeoutMs,
         contents,
@@ -391,6 +449,7 @@ export async function generateGeminiReply(
         student.userId,
         apiKey,
         student.plannerToolsEnabled,
+        student.orbitActionMode,
       );
       lastFinishReason = finishReason;
 
@@ -404,7 +463,7 @@ export async function generateGeminiReply(
           "ms",
         );
         nextGeminiKeyIndex = (nextGeminiKeyIndex + 1) % apiKeys.length;
-        return { text, ...(planProposal ? { planProposal } : {}), ...(planDeletionProposal ? { planDeletionProposal } : {}) };
+        return { text, ...(planProposal ? { planProposal } : {}), ...(planDeletionProposal ? { planDeletionProposal } : {}), ...(orbitActionProposal ? { orbitActionProposal } : {}) };
       }
 
       console.warn(
