@@ -39,6 +39,7 @@ const chatSchema = z.object({
   localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
   screenFrame: z.string().max(1_500_000).regex(/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/).optional(),
+  orbitActionMode: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
   message: "A user message is required.",
@@ -1389,6 +1390,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
+    // This flag only enables a proposal-only Gemini tool when the same request
+    // includes a user-shared frame. It never authorizes native desktop actions.
+    orbitActionMode: Boolean(parsed.data.orbitActionMode && parsed.data.screenFrame && selectedProvider === "gemini"),
     localDate: parsed.data.localDate,
     studentProfileContext,
     articleWriterContext: examGenerationMode ? [
@@ -1546,6 +1550,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   }
   let planProposal: z.infer<typeof planDraftSchema> | undefined = aiResult.planProposal;
   const planDeletionProposal = aiResult.planDeletionProposal;
+  const orbitActionProposal = "orbitActionProposal" in aiResult ? aiResult.orbitActionProposal : undefined;
   const draftMatch = reply.match(/<MADAR_PLAN_DRAFT>([\s\S]*?)<\/MADAR_PLAN_DRAFT>/);
   if (draftMatch) {
     try {
@@ -1595,6 +1600,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     reply,
     ...(planProposal ? { planProposal } : {}),
     ...(planDeletionProposal ? { planDeletionProposal } : {}),
+    ...(orbitActionProposal ? { orbitActionProposal } : {}),
     ...(examPaper ? { examPaper } : {}), ...(answerKeyPaper ? { answerKeyPaper } : {}),
     model: examGenerationMode && (conversationDocuments.length || textbookPdfAttachment) ? "gemini" : selectedProvider,
     conversationId,
