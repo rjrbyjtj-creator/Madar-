@@ -42,6 +42,7 @@ const chatSchema = z.object({
   orbitActionMode: z.boolean().optional(),
   orbitAppMode: z.boolean().optional(),
   orbitBrowserMode: z.boolean().optional(),
+  orbitBrowserContext: z.string().max(24_000).optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
   message: "A user message is required.",
@@ -1398,6 +1399,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
       (parsed.data.orbitAppMode || parsed.data.orbitBrowserMode || parsed.data.screenFrame)),
     orbitAppMode: Boolean(parsed.data.orbitAppMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
     orbitBrowserMode: Boolean(parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
+    orbitBrowserContext: parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini" ? parsed.data.orbitBrowserContext : undefined,
     localDate: parsed.data.localDate,
     studentProfileContext,
     articleWriterContext: examGenerationMode ? [
