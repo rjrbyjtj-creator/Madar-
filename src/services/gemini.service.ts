@@ -2,43 +2,8 @@ import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
-import { z } from "zod";
 import { executePlannerTool, plannerToolDeclarations, type PlannerProposal, type PlannerDeletionProposal } from "./planner-tools.service.js";
-
-export type OrbitActionProposal =
-  | { action: "move_pointer"; x: number; y: number; target: string; reason: string }
-  | { action: "click_primary"; target: string; reason: string };
-
-const orbitActionSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("move_pointer"),
-    x: z.number().int().min(0).max(1000),
-    y: z.number().int().min(0).max(1000),
-    target: z.string().trim().min(1).max(120),
-    reason: z.string().trim().min(1).max(200),
-  }).strict(),
-  z.object({
-    action: z.literal("click_primary"),
-    target: z.string().trim().min(1).max(120),
-    reason: z.string().trim().min(1).max(200),
-  }).strict(),
-]);
-
-const orbitActionToolDeclaration = {
-  name: "propose_orbit_action",
-  description: "فقط وقتی کاربر صریحاً درخواست انجام یک کار با نشانگر موس داده و تصویر صفحه در همین پیام موجود است، یک پیشنهاد تک‌مرحله‌ای برای حرکت نشانگر یا کلیک بساز. این ابزار هیچ اقدامی اجرا نمی‌کند. مختصات حرکت را به‌صورت درصد هزارم از گوشه بالا-چپ تصویر مشترک‌شده (۰ تا ۱۰۰۰) بده. هرگز برای کلیک بدون هدف دیداری روشن پیشنهاد نده. اگر صفحه مبهم است سؤال بپرس.",
-  parametersJsonSchema: {
-    type: "object",
-    properties: {
-      action: { type: "string", enum: ["move_pointer", "click_primary"] },
-      x: { type: "integer", minimum: 0, maximum: 1000, description: "مختصات افقی نرمال‌شده؛ فقط برای move_pointer" },
-      y: { type: "integer", minimum: 0, maximum: 1000, description: "مختصات عمودی نرمال‌شده؛ فقط برای move_pointer" },
-      target: { type: "string", description: "توصیف کوتاه هدف قابل مشاهده در تصویر" },
-      reason: { type: "string", description: "دلیل کوتاه این اقدام" },
-    },
-    required: ["action", "target", "reason"],
-  },
-} as const;
+import { orbitActionToolDeclaration, parseOrbitActionProposal, type OrbitActionProposal } from "./orbit-action-proposal.service.js";
 
 export type GeminiMessage = {
   role: "user" | "model";
@@ -254,9 +219,9 @@ async function callModel(
       const name = call.name ?? "";
       const args = call.args ?? {};
       if (name === "propose_orbit_action" && allowOrbitActionTools) {
-        const parsedAction = orbitActionSchema.safeParse(args);
-        if (parsedAction.success) {
-          orbitActionProposal = parsedAction.data;
+        const parsedAction = parseOrbitActionProposal(args);
+        if (parsedAction) {
+          orbitActionProposal = parsedAction;
           functionResponses.push({ functionResponse: { name, response: { ok: true, proposal_only: true, message: "پیشنهاد ثبت شد؛ هیچ اقدامی اجرا نشده و تأیید کاربر لازم است." } } });
         } else {
           functionResponses.push({ functionResponse: { name, response: { ok: false, error: "پیشنهاد اقدام معتبر نیست." } } });
@@ -277,6 +242,7 @@ async function callModel(
         },
       });
     }
+    if (orbitActionProposal) break; // Exactly one proposal per user turn.
     response = await ai.models.generateContent({
       model,
       contents: [
