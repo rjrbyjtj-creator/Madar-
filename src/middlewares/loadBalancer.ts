@@ -18,6 +18,11 @@ const clusterFingerprint = createHash("sha256")
   .slice(0, 16);
 
 function forcedBackend(path: string, body: any): "railway" | "render" | null {
+  // ORBIT voice transcription and custom OpenAI-compatible models are implemented
+  // on Railway. Keep these requests there so the two-node random router cannot
+  // send them to a node that does not expose the corresponding route/provider.
+  if (path === "/ai/transcribe" || path === "/ai/custom-model/test") return "railway";
+  if (path === "/ai/chat" && body?.model === "custom") return "railway";
   // These endpoints exist only on Render. Keep requests on their owning node
   // instead of allowing the random two-node distribution to produce 404s.
   const renderOnlyPrefixes = [
