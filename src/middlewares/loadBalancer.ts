@@ -155,7 +155,7 @@ export async function loadBalancerProxy(
         ok: false,
         code: "REQUIRED_BACKEND_UNAVAILABLE",
         message: forced === "railway"
-          ? "سرویس ارسال کد ایمیل موقتاً در دسترس نیست."
+          ? (path.startsWith("/ai/") ? "سرویس پردازش هوش مصنوعی و ORBIT در دسترس نیست." : "سرویس ارسال کد ایمیل موقتاً در دسترس نیست.")
           : "سرویس تلگرام موقتاً در دسترس نیست.",
       });
       return;
