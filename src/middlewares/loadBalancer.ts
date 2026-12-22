@@ -23,6 +23,8 @@ function forcedBackend(path: string, body: any): "railway" | "render" | null {
   // send them to a node that does not expose the corresponding route/provider.
   if (path === "/ai/transcribe" || path === "/ai/custom-model/test") return "railway";
   if (path === "/ai/chat" && body?.model === "custom") return "railway";
+  // CoArena credentials and its provider adapter live on Render only.
+  if (path === "/ai/chat" && body?.model === "coarena") return "render";
   // These endpoints exist only on Render. Keep requests on their owning node
   // instead of allowing the random two-node distribution to produce 404s.
   const renderOnlyPrefixes = [
