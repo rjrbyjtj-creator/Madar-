@@ -56,6 +56,6 @@ const SENSITIVE_ORBIT_TARGET_RE = /\\b(send|send message|submit|delete|remove|pu
 export function parseOrbitActionProposal(value: unknown): OrbitActionProposal | null {
   const parsed = orbitActionSchema.safeParse(value);
   if (!parsed.success) return null;
-  if ((parsed.data.action === "click_primary" || parsed.data.action === "browser_click_control") && SENSITIVE_ORBIT_TARGET_RE.test(parsed.data.action === "click_primary" ? parsed.data.target : parsed.data.label)) return null;
+  if (parsed.data.action === "click_primary" && SENSITIVE_ORBIT_TARGET_RE.test(parsed.data.target)) return null;
   return parsed.data;
 }
