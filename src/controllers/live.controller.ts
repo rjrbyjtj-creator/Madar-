@@ -133,8 +133,10 @@ export async function createLiveToken(
   try {
     const ai = new GoogleGenAI({
       apiKey: env.GEMINI_API_KEY,
+      // Gemini ephemeral Live tokens are currently served on the v1alpha surface.
+      // Keep token creation on the same API version as the constrained Live WebSocket.
       httpOptions: {
-        apiVersion: "v1beta",
+        apiVersion: "v1alpha",
       },
     });
 
