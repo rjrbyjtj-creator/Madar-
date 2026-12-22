@@ -41,6 +41,7 @@ const chatSchema = z.object({
   screenFrame: z.string().max(1_500_000).regex(/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/).optional(),
   orbitActionMode: z.boolean().optional(),
   orbitAppMode: z.boolean().optional(),
+  orbitBrowserMode: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
   message: "A user message is required.",
@@ -1394,8 +1395,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     // The model can propose app/navigation actions with app permission, or
     // visual pointer actions only when the user shared a screen frame.
     orbitActionMode: Boolean(parsed.data.orbitActionMode && selectedProvider === "gemini" &&
-      (parsed.data.orbitAppMode || parsed.data.screenFrame)),
+      (parsed.data.orbitAppMode || parsed.data.orbitBrowserMode || parsed.data.screenFrame)),
     orbitAppMode: Boolean(parsed.data.orbitAppMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
+    orbitBrowserMode: Boolean(parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
     localDate: parsed.data.localDate,
     studentProfileContext,
     articleWriterContext: examGenerationMode ? [
