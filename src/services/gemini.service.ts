@@ -284,7 +284,8 @@ export async function generateGeminiReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
-    orbitActionMode?: boolean;\n    orbitAppMode?: boolean;
+    orbitActionMode?: boolean;
+    orbitAppMode?: boolean;
   },
   selectedModel?: (typeof GEMINI_MODEL_IDS)[number],
 ): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
