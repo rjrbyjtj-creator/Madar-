@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { parseOrbitActionProposal } from "./orbit-action-proposal.service.js";
 
 test("accepts bounded pointer movement and explicit visible click proposals", () => {
-  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 0, y: 1000, target: "دکمه ادامه", reason: "درخواست کاربر" })?.action, "move_pointer");
-  assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "دکمه تنظیمات", reason: "درخواست روشن کاربر" })?.action, "click_primary");
+  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 0, y: 1000, target: "دکمه ادامه", reason: "درخواست کاربر", confirmation: "نشانگر به مختصات هدف منتقل شود؟" })?.action, "move_pointer");
+  assert.equal(parseOrbitActionProposal({ action: "click_primary", x: 500, y: 300, target: "دکمه تنظیمات", reason: "درخواست روشن کاربر", confirmation: "روی دکمه تنظیمات کلیک شود؟" })?.action, "click_primary");
+  assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "دکمه تنظیمات", reason: "درخواست روشن کاربر" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "click_primary", x: 500, y: 300, target: "ارسال پیام", reason: "درخواست روشن کاربر", confirmation: "ارسال پیام انجام شود؟" }), null);
 });
 test("accepts only allowlisted app launch, Google search, and HTTP(S) URL proposals", () => {
   assert.equal(parseOrbitActionProposal({ action: "open_app", app_id: "chrome", reason: "بازکردن مرورگر" })?.action, "open_app");
@@ -14,7 +16,7 @@ test("accepts only allowlisted app launch, Google search, and HTTP(S) URL propos
   assert.equal(parseOrbitActionProposal({ action: "open_url", url: "javascript:alert(1)", reason: "bad" }), null);
 });
 test("rejects out-of-range coordinates, unknown actions, and extra fields", () => {
-  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 1001, y: 500, target: "هدف", reason: "دلیل" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 1001, y: 500, target: "هدف", reason: "دلیل", confirmation: "حرکت نشانگر تأیید شود؟" }), null);
   assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "هدف", reason: "دلیل", shell: "not-allowed" }), null);
   assert.equal(parseOrbitActionProposal({ action: "type_text", text: "not-allowed", target: "هدف", reason: "دلیل" }), null);
 });
