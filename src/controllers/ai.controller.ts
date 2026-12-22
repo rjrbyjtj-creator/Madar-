@@ -39,7 +39,8 @@ const chatSchema = z.object({
   localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
   screenFrame: z.string().max(1_500_000).regex(/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/).optional(),
-  orbitActionMode: z.boolean().optional(),\n  orbitAppMode: z.boolean().optional(),
+  orbitActionMode: z.boolean().optional(),
+  orbitAppMode: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(12).optional(),
 }).refine((value) => Boolean(value.message || value.messages?.some((item) => item.role === "user")), {
   message: "A user message is required.",
@@ -1390,9 +1391,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
-    // This flag only enables a proposal-only Gemini tool when the same request
-    // includes a user-shared frame. It never authorizes native desktop actions.
-    orbitActionMode: Boolean(parsed.data.orbitActionMode && parsed.data.screenFrame && selectedProvider === "gemini"),
+    // The model can propose app/navigation actions with app permission, or
+    // visual pointer actions only when the user shared a screen frame.
+    orbitActionMode: Boolean(parsed.data.orbitActionMode && selectedProvider === "gemini" &&
+      (parsed.data.orbitAppMode || parsed.data.screenFrame)),
+    orbitAppMode: Boolean(parsed.data.orbitAppMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
     localDate: parsed.data.localDate,
     studentProfileContext,
     articleWriterContext: examGenerationMode ? [
