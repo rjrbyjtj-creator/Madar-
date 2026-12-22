@@ -18,3 +18,14 @@ test("rejects out-of-range coordinates, unknown actions, and extra fields", () =
   assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "هدف", reason: "دلیل", shell: "not-allowed" }), null);
   assert.equal(parseOrbitActionProposal({ action: "type_text", text: "not-allowed", target: "هدف", reason: "دلیل" }), null);
 });
+
+test("accepts bounded Chrome tab navigation, inspection, and textbox proposals", () => {
+  assert.equal(parseOrbitActionProposal({ action: "browser_start", reason: "شروع مرورگر" })?.action, "browser_start");
+  assert.equal(parseOrbitActionProposal({ action: "browser_list_tabs", reason: "دیدن تب‌ها" })?.action, "browser_list_tabs");
+  assert.equal(parseOrbitActionProposal({ action: "browser_navigate", target_id: "tab-123", url: "https://web.telegram.org/", reason: "بازکردن تلگرام وب" })?.action, "browser_navigate");
+  assert.equal(parseOrbitActionProposal({ action: "browser_inspect", target_id: "tab-123", reason: "بررسی کادرهای صفحه" })?.action, "browser_inspect");
+  assert.equal(parseOrbitActionProposal({ action: "browser_fill_textbox", target_id: "tab-123", index: 2, text: "سلام", reason: "نوشتن پیش‌نویس پیام" })?.action, "browser_fill_textbox");
+  assert.equal(parseOrbitActionProposal({ action: "browser_navigate", target_id: "bad id", url: "https://example.com", reason: "bad" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "browser_fill_textbox", target_id: "tab-123", index: 60, text: "x", reason: "bad" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "browser_fill_textbox", target_id: "tab-123", index: 0, text: "x".repeat(5001), reason: "bad" }), null);
+});
