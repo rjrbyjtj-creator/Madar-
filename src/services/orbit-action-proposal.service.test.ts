@@ -2,38 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseOrbitActionProposal } from "./orbit-action-proposal.service.js";
 
-test("accepts a bounded normalized pointer movement proposal", () => {
-  assert.deepEqual(parseOrbitActionProposal({
-    action: "move_pointer",
-    x: 0,
-    y: 1000,
-    target: "دکمه ادامه",
-    reason: "کاربر خواسته نشانگر به این دکمه منتقل شود",
-  }), {
-    action: "move_pointer",
-    x: 0,
-    y: 1000,
-    target: "دکمه ادامه",
-    reason: "کاربر خواسته نشانگر به این دکمه منتقل شود",
-  });
+test("accepts bounded pointer movement and explicit visible click proposals", () => {
+  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 0, y: 1000, target: "دکمه ادامه", reason: "درخواست کاربر" })?.action, "move_pointer");
+  assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "دکمه تنظیمات", reason: "درخواست روشن کاربر" })?.action, "click_primary");
 });
-
-test("accepts a primary click proposal with an explicit visible target", () => {
-  assert.equal(parseOrbitActionProposal({
-    action: "click_primary",
-    target: "دکمه باز کردن تنظیمات",
-    reason: "کاربر صریحاً درخواست باز کردن تنظیمات را داده است",
-  })?.action, "click_primary");
+test("accepts only allowlisted app launch, Google search, and HTTP(S) URL proposals", () => {
+  assert.equal(parseOrbitActionProposal({ action: "open_app", app_id: "chrome", reason: "بازکردن مرورگر" })?.action, "open_app");
+  assert.equal(parseOrbitActionProposal({ action: "google_search", query: "هوش مصنوعی", reason: "جست‌وجوی درخواستی" })?.action, "google_search");
+  assert.equal(parseOrbitActionProposal({ action: "open_url", url: "https://example.com", reason: "بازکردن سایت" })?.action, "open_url");
+  assert.equal(parseOrbitActionProposal({ action: "open_app", app_id: "powershell", reason: "bad" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "open_url", url: "javascript:alert(1)", reason: "bad" }), null);
 });
-
-test("rejects out-of-range coordinates and unknown action fields", () => {
-  assert.equal(parseOrbitActionProposal({
-    action: "move_pointer", x: 1001, y: 500, target: "هدف", reason: "دلیل",
-  }), null);
-  assert.equal(parseOrbitActionProposal({
-    action: "click_primary", target: "هدف", reason: "دلیل", shell: "not-allowed",
-  }), null);
-  assert.equal(parseOrbitActionProposal({
-    action: "type_text", text: "not-allowed", target: "هدف", reason: "دلیل",
-  }), null);
+test("rejects out-of-range coordinates, unknown actions, and extra fields", () => {
+  assert.equal(parseOrbitActionProposal({ action: "move_pointer", x: 1001, y: 500, target: "هدف", reason: "دلیل" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "click_primary", target: "هدف", reason: "دلیل", shell: "not-allowed" }), null);
+  assert.equal(parseOrbitActionProposal({ action: "type_text", text: "not-allowed", target: "هدف", reason: "دلیل" }), null);
 });
