@@ -18,6 +18,11 @@ const orbitActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open_app"), app_id: z.enum(["chrome", "telegram", "notepad", "calculator", "explorer", "paint"]), reason: z.string().trim().min(1).max(200) }).strict(),
   z.object({ action: z.literal("google_search"), query: z.string().trim().min(1).max(500), reason: z.string().trim().min(1).max(200) }).strict(),
   z.object({ action: z.literal("open_url"), url: z.string().trim().min(9).max(2000).regex(/^https?:\/\//i), reason: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ action: z.literal("browser_start"), reason: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ action: z.literal("browser_list_tabs"), reason: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ action: z.literal("browser_navigate"), target_id: z.string().trim().regex(/^[a-zA-Z0-9-]{1,128}$/), url: z.string().trim().min(9).max(2048).regex(/^https?:\/\//i), reason: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ action: z.literal("browser_inspect"), target_id: z.string().trim().regex(/^[a-zA-Z0-9-]{1,128}$/), reason: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ action: z.literal("browser_fill_textbox"), target_id: z.string().trim().regex(/^[a-zA-Z0-9-]{1,128}$/), index: z.number().int().min(0).max(59), text: z.string().min(1).max(5000), reason: z.string().trim().min(1).max(200) }).strict(),
 ]);
 
 export const orbitActionToolDeclaration = {
