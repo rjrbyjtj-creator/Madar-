@@ -142,7 +142,7 @@ export async function generateOpenRouterReply(
           "Authorization": "Bearer " + env.OPENROUTER_API_KEY,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://rjrbyjtj-creator.github.io/Madar-F/",
-          "X-Title": "Madar",
+          "X-Title": "REPLIK",
         },
         body: JSON.stringify({
           model: modelId,

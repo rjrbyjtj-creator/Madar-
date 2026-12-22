@@ -146,7 +146,7 @@ export async function generateHuggingFaceReply(
           "Authorization": "Bearer " + env.HF_TOKEN,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://rjrbyjtj-creator.github.io/Madar-F/",
-          "X-Title": "Madar",
+          "X-Title": "REPLIK",
         },
         body: JSON.stringify({
           model: modelId,
