@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
+import { getConfiguredGeminiApiKeys } from "../utils/gemini-keys.js";
 import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
 import { executePlannerTool, plannerToolDeclarations, type PlannerProposal, type PlannerDeletionProposal } from "./planner-tools.service.js";
@@ -44,8 +45,7 @@ const PRIMARY_TIMEOUT_MS = 600_000;
 const FALLBACK_TIMEOUT_MS = 600_000;
 
 function getGeminiApiKeys(): string[] {
-  return [env.GEMINI_API_KEY, env.GEMINI_API_KEY_2, env.GEMINI_API_KEY_3, env.GEMINI_API_KEY_4, env.GEMINI_API_KEY_5]
-    .map((key) => key.trim()).filter(Boolean).filter((key, index, all) => all.indexOf(key) === index);
+  return getConfiguredGeminiApiKeys(env);
 }
 let nextGeminiKeyIndex = 0;
 function nextGeminiApiKey(): string {

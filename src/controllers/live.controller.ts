@@ -8,6 +8,7 @@ import { Conversation } from "../models/Conversation.js";
 import { Plan } from "../models/Plan.js";
 import { LiveSession } from "../models/LiveSession.js";
 import { AppError } from "../utils/errors.js";
+import { getConfiguredGeminiApiKeys } from "../utils/gemini-keys.js";
 
 const VOICE_INSTRUCTION = [
   "تو مدار، یک دستیار آموزشی فارسی‌زبان برای دانش‌آموزان دبیرستان هستی.",
@@ -33,6 +34,26 @@ type AuthUser = {
 const LIVE_HEARTBEAT_MAX_GAP_MS = 45_000;
 const LIVE_CLOSE_GRACE_MS = 25_000;
 
+let nextLiveGeminiKeyIndex = 0;
+const RETRYABLE_LIVE_KEY_STATUSES = new Set([401, 403, 404, 429, 500, 502, 503, 504]);
+
+function liveProviderStatus(error: unknown): number {
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { status?: unknown; code?: unknown; message?: unknown };
+    const status = Number(candidate.status ?? candidate.code);
+    if (Number.isInteger(status) && status >= 400 && status <= 599) return status;
+    if (typeof candidate.message === "string" && /timed? ?out|timeout/i.test(candidate.message)) return 504;
+  }
+  return 502;
+}
+
+function safeGeminiError(error: unknown, keys: string[]): string {
+  const raw = error instanceof Error ? error.message : "Unknown Gemini provider error";
+  return keys.reduce((message, key) => message.split(key).join("[REDACTED]"), raw)
+    .replace(/[\\r\\n\\t]+/g, " ")
+    .slice(0, 500);
+}
+
 function utcDayStart(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
@@ -53,11 +74,12 @@ export async function createLiveToken(
   req: Request,
   res: Response,
 ): Promise<void> {
-  if (!env.GEMINI_API_KEY) {
+  const liveApiKeys = getConfiguredGeminiApiKeys(env);
+  if (!liveApiKeys.length) {
     throw new AppError(
       503,
       "AI_NOT_CONFIGURED",
-      "سرویس صوتی Gemini هنوز روی سرور تنظیم نشده است.",
+      "هیچ کلید Gemini برای سرویس صوتی روی سرور تنظیم نشده است.",
     );
   }
 
@@ -131,62 +153,64 @@ export async function createLiveToken(
   ].filter(Boolean).join(" ");
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey: env.GEMINI_API_KEY,
-      // Gemini ephemeral Live tokens are currently served on the v1alpha surface.
-      // Keep token creation on the same API version as the constrained Live WebSocket.
-      httpOptions: {
-        apiVersion: "v1alpha",
-      },
-    });
-
+    // Rotate across all configured Gemini keys for Live token creation.
+    // Only slot numbers and sanitized errors are logged, never key values.
     const now = Date.now();
     const tokenExpiresAt = new Date(now + 30 * 60 * 1000);
     const startExpiresAt = new Date(now + 60 * 1000);
-
     const liveModel = env.GEMINI_LIVE_MODEL.replace(/^models\//, "");
 
-    const token = await ai.authTokens.create({
-      config: {
-        uses: 1,
+    let token: { name?: string } | undefined;
+    let lastKeyError: unknown;
+    const firstKeyIndex = nextLiveGeminiKeyIndex % liveApiKeys.length;
 
-        expireTime: tokenExpiresAt.toISOString(),
+    for (let attempt = 0; attempt < liveApiKeys.length; attempt += 1) {
+      const keyIndex = (firstKeyIndex + attempt) % liveApiKeys.length;
+      const ai = new GoogleGenAI({
+        apiKey: liveApiKeys[keyIndex],
+        // Gemini ephemeral Live tokens are served on the v1alpha surface.
+        httpOptions: { apiVersion: "v1alpha" },
+      });
 
-        newSessionExpireTime: startExpiresAt.toISOString(),
-
-        liveConnectConstraints: {
-          model: liveModel,
-
+      try {
+        token = await ai.authTokens.create({
           config: {
-            responseModalities: [Modality.AUDIO],
-
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName,
+            uses: 1,
+            expireTime: tokenExpiresAt.toISOString(),
+            newSessionExpireTime: startExpiresAt.toISOString(),
+            liveConnectConstraints: {
+              model: liveModel,
+              config: {
+                responseModalities: [Modality.AUDIO],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
+                  },
                 },
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+                contextWindowCompression: { slidingWindow: {} },
+                systemInstruction: voiceInstruction,
               },
             },
-
-            inputAudioTranscription: {},
-
-            outputAudioTranscription: {},
-
-            // Keep multimodal sessions from hitting the short audio+video context limit.
-            contextWindowCompression: {
-              slidingWindow: {},
-            },
-
-            systemInstruction: voiceInstruction,
           },
-        },
-      },
-    });
+        });
+
+        if (!token?.name) throw new Error("Gemini did not return an ephemeral token.");
+        nextLiveGeminiKeyIndex = (keyIndex + 1) % liveApiKeys.length;
+        break;
+      } catch (error) {
+        lastKeyError = error;
+        const status = liveProviderStatus(error);
+        console.warn(
+          `[AI] Gemini Live key slot ${keyIndex + 1} failed (${status}); trying the next configured key.`,
+        );
+        if (!RETRYABLE_LIVE_KEY_STATUSES.has(status)) break;
+      }
+    }
 
     if (!token?.name) {
-      throw new Error(
-        "Gemini did not return an ephemeral token.",
-      );
+      throw lastKeyError ?? new Error("Gemini did not return an ephemeral token.");
     }
 
     const session = await LiveSession.create({
@@ -206,14 +230,8 @@ export async function createLiveToken(
       sessionStartExpiresInSeconds: 60,
     });
   } catch (error) {
-    console.error(
-      "[AI] Gemini Live token creation failed:",
-      error,
-    );
-
-    if (error instanceof AppError) {
-      throw error;
-    }
+    if (error instanceof AppError) throw error;
+    console.error("[AI] Gemini Live token creation failed:", safeGeminiError(error, liveApiKeys));
 
     throw new AppError(
       502,
