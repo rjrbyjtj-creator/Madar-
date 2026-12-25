@@ -33,7 +33,7 @@ const messageSchema = z.object({
 
 const chatSchema = z.object({
   conversationId: z.string().nullable().optional(),
-  activityId: z.string().uuid().optional(),
+  activityId: z.string().trim().min(1).max(64).optional(),
   attachmentId: z.string().optional(),
   model: z.enum(["replik", "gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
   modelId: z.string().optional(),
@@ -1253,10 +1253,21 @@ export async function getAIJob(req: Request, res: Response): Promise<void> {
 export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => ({
+      field: issue.path.join(".") || "request",
+      code: issue.code,
+      message: issue.message,
+    }));
+    console.warn("[AI] Invalid chat request:", JSON.stringify(issues));
+    const messageIssue = parsed.error.issues.some((issue) =>
+      issue.path[0] === "message" || issue.path[0] === "messages"
+    );
     throw new AppError(
       400,
       "INVALID_CHAT_REQUEST",
-      "پیام ارسالی معتبر نیست. متن هر پیام باید حداکثر ۲۵۰۰ نویسه باشد.",
+      messageIssue
+        ? "متن پیام باید بین ۱ تا ۲۵۰۰ نویسه باشد."
+        : "ساختار درخواست چت معتبر نیست. لطفاً صفحه را تازه‌سازی کنید و دوباره پیام بفرستید.",
     );
   }
 
