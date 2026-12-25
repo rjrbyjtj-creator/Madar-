@@ -415,15 +415,15 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
   const researchTask = /(?:سرچ|جست.?وجو|جستجو|بگرد|اینترنت|وب|سایت|منبع|اخبار|خبر|جدیدترین|آخرین|search|browse|latest|research)/i.test(text);
   // Cloudflare is currently the healthiest low-latency provider in production.
   // Keep the remaining providers as ordered fallbacks, not parallel duplicate calls.
-  const priorities: ReplikProvider[] = codeTask
-    ? ["cloudflare", "groq", "gemini", "openrouter", "huggingface"]
-    : mathTask
-      ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
+  const priorities: ReplikProvider[] = mathTask
+    ? ["gemini", "cloudflare", "groq", "openrouter", "huggingface"]
+    : codeTask
+      ? ["cloudflare", "groq", "gemini", "openrouter", "huggingface"]
       : writingTask
-        ? ["cloudflare", "openrouter", "gemini", "groq", "huggingface"]
+        ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
         : researchTask
-          ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
-          : ["cloudflare", "gemini", "openrouter", "groq", "huggingface"];
+          ? ["cloudflare", "gemini", "groq", "openrouter", "huggingface"]
+          : ["cloudflare", "gemini", "groq", "openrouter", "huggingface"];
   const available = priorities.filter((provider) => configured[provider]);
   console.info("[REPLIK_ROUTER] provider order", {
     task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
@@ -1338,7 +1338,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const searchQuery = isSearchFollowup
     ? previousUserTurn + " | پیگیری کاربر: " + latestUserMessage
     : latestUserMessage;
+  const chatRequestDeadlineMs = Date.now() + 34_000;
   let webSearchContext: string | undefined;
+  let webSearchSucceeded = false;
   if (shouldSearchInternet) {
     try {
       console.info("[WEB_SEARCH] Explicit web-search intent detected.", {
@@ -1346,6 +1348,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
         queryLength: searchQuery.length,
       });
       const webResults = await searchWeb(searchQuery, 6);
+      webSearchSucceeded = webResults.length > 0;
       webSearchContext = [
         "دستور قطعی برای این نوبت: کاربر درخواست جست‌وجوی وب کرده است. جست‌وجو توسط درگاه مشترک REPLIK انجام شده؛ پاسخ را بر پایه نتایج زیر بنویس، لینک منابع مرتبط را ذکر کن و تاریخ/تازگی اطلاعات را در نظر بگیر.",
         formatSearchContext(searchQuery, webResults),
@@ -1447,7 +1450,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     isExactTodayPlanReadRequest(latestUserMessage);
   const isReplikMode = parsed.data.model === "replik";
   const selectedProvider: ExamProvider = isReplikMode
-    ? (parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode ? "gemini" : chooseReplikProvider(latestUserMessage))
+    ? (parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode || Boolean(conversation.documents?.length) ? "gemini" : chooseReplikProvider(latestUserMessage))
     : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
   // Never pass a model ID belonging to another provider into Gemini.
   const requestedGeminiModelId = selectedProvider === "gemini"
@@ -1552,9 +1555,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
-    // Bound the entire provider/fallback chain for ordinary chat so a dead provider
-    // cannot hold the request for 45s per attempt. Exam jobs keep their own deadline.
-    requestDeadlineMs: examGenerationMode ? undefined : Date.now() + 28_000,
+    // One shared wall-clock budget covers search plus all provider fallbacks.
+    // Once pre-search produced usable results, disable web tools for this turn
+    // so providers do not run the same search a second time.
+    webToolsEnabled: !webSearchSucceeded,
+    requestDeadlineMs: examGenerationMode ? undefined : chatRequestDeadlineMs,
     onActivity: activityId ? reportAIActivity : undefined,
     // The model can propose app/navigation actions with app permission, or
     // visual pointer actions only when the user shared a screen frame.
@@ -1612,22 +1617,36 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   } : aiStudentContext;
 
   const generateProviderReply = async (provider: ExamProvider): Promise<Awaited<ReturnType<typeof generateGeminiReply>>> => {
+    const providerBudgetMs = provider === "gemini" ? 12_000 : provider === "cloudflare" ? 11_000 : 7_000;
+    const providerContext = {
+      ...aiStudentContext,
+      requestDeadlineMs: aiStudentContext.requestDeadlineMs
+        ? Math.min(aiStudentContext.requestDeadlineMs, Date.now() + providerBudgetMs)
+        : Date.now() + providerBudgetMs,
+    };
     if (provider === "groq") {
-      return generateGroqReply(aiMessages, aiStudentContext, env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number]);
+      return generateGroqReply(aiMessages, providerContext, env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number]);
     }
     if (provider === "openrouter") {
-      return generateOpenRouterReply(aiMessages, aiStudentContext, OPENROUTER_MODEL_IDS[0]);
+      return generateOpenRouterReply(aiMessages, providerContext, OPENROUTER_MODEL_IDS[0]);
     }
     if (provider === "cloudflare") {
-      return generateCloudflareReply(aiMessages, aiStudentContext, CLOUDFLARE_MODEL_IDS[0]);
+      return generateCloudflareReply(aiMessages, providerContext, CLOUDFLARE_MODEL_IDS[0]);
     }
     if (provider === "huggingface") {
-      return generateHuggingFaceReply(aiMessages, aiStudentContext, HUGGINGFACE_MODEL_IDS[0]);
+      return generateHuggingFaceReply(aiMessages, providerContext, HUGGINGFACE_MODEL_IDS[0]);
     }
     if (provider === "coarena") {
       throw new AppError(503, "PROVIDER_NOT_AVAILABLE", "این سرویس در مسیریاب REPLIK فعال نیست.");
     }
-    return generateGeminiReply(aiMessages, aiStudentContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
+    const providerBudgetMs = 12_000;
+    const providerContext = {
+      ...aiStudentContext,
+      requestDeadlineMs: aiStudentContext.requestDeadlineMs
+        ? Math.min(aiStudentContext.requestDeadlineMs, Date.now() + providerBudgetMs)
+        : Date.now() + providerBudgetMs,
+    };
+    return generateGeminiReply(aiMessages, providerContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
   };
 
   const aiResult = examSourceMissing
@@ -1651,14 +1670,22 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
             const candidates: ReplikProvider[] = needsGeminiOnly ? ["gemini"] : getReplikProviderOrder(latestUserMessage);
             let lastError: unknown;
             for (const provider of candidates) {
+              if (aiStudentContext.requestDeadlineMs && Date.now() >= aiStudentContext.requestDeadlineMs) break;
+              const providerStartedAt = Date.now();
               try {
                 const result = await generateProviderReply(provider);
-                console.info("[REPLIK_ROUTER] provider succeeded", { provider });
+                console.info("[REPLIK_ROUTER] provider succeeded", {
+                  provider,
+                  durationMs: Date.now() - providerStartedAt,
+                  remainingBudgetMs: aiStudentContext.requestDeadlineMs ? Math.max(0, aiStudentContext.requestDeadlineMs - Date.now()) : undefined,
+                });
                 return result;
               } catch (error) {
                 lastError = error;
                 console.warn("[REPLIK_ROUTER] provider failed; trying next configured provider", {
                   provider,
+                  durationMs: Date.now() - providerStartedAt,
+                  remainingBudgetMs: aiStudentContext.requestDeadlineMs ? Math.max(0, aiStudentContext.requestDeadlineMs - Date.now()) : undefined,
                   reason: error instanceof Error ? error.message.slice(0, 180) : "unknown error",
                 });
               }
