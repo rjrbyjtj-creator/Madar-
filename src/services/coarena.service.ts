@@ -16,7 +16,7 @@ export type CoarenaMessage = { role: "user" | "model"; content: string };
 
 const BASE_URL = "https://coarena.ai/api/v1";
 
-const COARENA_FREE_MODEL_IDS = [
+export const COARENA_FREE_MODEL_IDS = [
   "gpt-6-luna",
   "gemini-3-8-flash",
   "deepseek-v4-1-flash-1017",
@@ -124,7 +124,9 @@ export async function fetchCoarenaModels(): Promise<string[]> {
 export async function generateCoarenaReply(messages: CoarenaMessage[], modelId: string, systemContext = "", deadlineAt?: number): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
   const keys = getCoarenaApiKeys();
   if (!keys.length) throw new AppError(503, "COARENA_NOT_CONFIGURED", "کلید Coarena روی سرور تنظیم نشده است.");
-  if (!/^[a-zA-Z0-9._:-]{1,160}$/.test(modelId)) throw new AppError(400, "INVALID_COARENA_MODEL", "شناسه مدل Coarena معتبر نیست.");
+  if (!(COARENA_FREE_MODEL_IDS as readonly string[]).includes(modelId)) {
+    throw new AppError(400, "INVALID_COARENA_MODEL", "این مدل در فهرست مدل‌های رایگان و قابل‌استفاده Coarena نیست. یک مدل فعال از فهرست انتخاب کن.");
+  }
   const normalized = [...messages];
   while (normalized.length && normalized[0].role !== "user") normalized.shift();
   if (!normalized.length) throw new AppError(400, "INVALID_CHAT_TURN", "پیام کاربر پیدا نشد.");
