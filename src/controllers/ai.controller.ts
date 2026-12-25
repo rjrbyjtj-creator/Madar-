@@ -1162,7 +1162,6 @@ export async function streamAIActivity(req: Request, res: Response): Promise<voi
     clearInterval(heartbeat);
     unsubscribe();
   };
-  req.on("close", close);
   res.on("close", close);
 }
 
