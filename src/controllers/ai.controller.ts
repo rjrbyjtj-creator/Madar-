@@ -324,7 +324,7 @@ function parseExamJsonCandidate(candidate: string): unknown {
         }
         continue;
       }
-      if (char === "\n") repaired += "\\n";
+      if (char === "\n") repaired += "\n";
       else if (char === "\r") repaired += "\\r";
       else if (char === "\t") repaired += "\\t";
       else repaired += char;
@@ -484,7 +484,7 @@ async function generateExamInStages(
     "گزینه‌ها را هرکدام در خط جداگانه با برچسب ثابت A) و B) و C) و D) بنویس. برای سؤال‌های غیرچهارگزینه‌ای، قالب پاسخ متناسب (جای خالی، مرتب‌سازی، اصلاح جمله یا پاسخ کوتاه) بساز و گزینه مصنوعی اضافه نکن.",
     "برای صفحه‌آرایی، تیتر هر بخش را به‌صورت section مستقل و متن سؤال را با خط‌های جداگانه تولید کن. از جدول‌های متنی عریض، شماره‌گذاری تو در توی مبهم، خط‌های بسیار بلند و چسباندن چند سؤال به هم خودداری کن. سؤال‌ها نباید به صورت یک پاراگراف پیوسته تولید شوند.",
     "پاسخ‌نامه یا کلید پاسخ را داخل بدنه سؤال‌ها قرار نده. اگر قالب خروجی بخش پاسخ‌نامه را پشتیبانی می‌کند، آن را در بخش مجزا در انتها قرار بده؛ در غیر این صورت پاسخ‌ها را به متن سؤال‌ها تزریق نکن."
-  ].join("\\n") : "";
+  ].join("\n") : "";
   const attachments = latest.attachments ?? [];
   const hasGeminiSourceFiles = provider === "gemini" && attachments.length > 0;
   // Use the deadline established before source retrieval; all preparation and
@@ -538,7 +538,7 @@ async function generateExamInStages(
     "مرحله ۲ از ۳ — طراحی نسخه اولیه آزمون.",
     "نقشه تحلیل مرحله اول را مبنا قرار بده و فقط بر اساس محدوده کتاب و الگوی بانک سؤال، آزمونی تازه بساز.",
     "نقشه تحلیل مرحله اول:\n" + analysis.text,
-    "استاندارد قطعی نگارش ریاضی و فرمول‌ها: تمام عبارت‌های ریاضی را با LaTeX معتبر بنویس؛ برای فرمول درون‌خطی از \\( ... \\) و برای فرمول مستقل از \\[ ... \\] استفاده کن. ماتریس‌ها را الزاماً با کروشه مربعی و محیط \\begin{bmatrix} ... \\end{bmatrix} بنویس؛ از pmatrix و پرانتز گرد برای قاب ماتریس استفاده نکن. دترمینان را با vmatrix بنویس. برای دستگاه معادلات از aligned یا cases متناسب با ساختار استفاده کن. کسرها را با \\frac، رادیکال را با \\sqrt، توان و اندیس را با آکولادهای دقیق مانند x^{2} و a_{n} بنویس. نمادها و عملگرهای استاندارد را دقیق به‌کار ببر: \\times، \\cdot، \\div، \\leq، \\geq، \\neq، \\approx، \\in، \\notin، \\subseteq، \\cup، \\cap، \\emptyset، \\Rightarrow. بردار، زاویه، درجه، قدرمطلق، اندازه، مختصات و واحدها را با نماد درست و بدون جایگزینی تقریبی نمایش بده. اعداد اعشاری، علامت منفی، پرانتزهای داخل عبارت و جداکننده‌های ریاضی را دقیق و بدون جابه‌جایی بنویس. متن فارسی راست‌به‌چپ و فرمول‌ها چپ‌به‌راست باشند. هیچ فرمولی را صرفاً برای زیبایی تغییر نده و داده یا نماد جدید اختراع نکن. قبل از خروجی، توازن آکولادها، باز و بسته بودن محیط‌های LaTeX، نام محیط‌ها و تطابق نمادها با صورت سؤال را بررسی کن.",
+    "استاندارد قطعی نگارش ریاضی و فرمول‌ها: تمام عبارت‌های ریاضی را با LaTeX معتبر بنویس؛ برای فرمول درون‌خطی از \\( ... \\) و برای فرمول مستقل از \\[ ... \\] استفاده کن. ماتریس‌ها را الزاماً با کروشه مربعی و محیط \\begin{bmatrix} ... \\end{bmatrix} بنویس؛ از pmatrix و پرانتز گرد برای قاب ماتریس استفاده نکن. دترمینان را با vmatrix بنویس. برای دستگاه معادلات از aligned یا cases متناسب با ساختار استفاده کن. کسرها را با \\frac، رادیکال را با \\sqrt، توان و اندیس را با آکولادهای دقیق مانند x^{2} و a_{n} بنویس. نمادها و عملگرهای استاندارد را دقیق به‌کار ببر: \\times، \\cdot، \\div، \\leq، \\geq، \neq، \\approx، \\in، \notin، \\subseteq، \\cup، \\cap، \\emptyset، \\Rightarrow. بردار، زاویه، درجه، قدرمطلق، اندازه، مختصات و واحدها را با نماد درست و بدون جایگزینی تقریبی نمایش بده. اعداد اعشاری، علامت منفی، پرانتزهای داخل عبارت و جداکننده‌های ریاضی را دقیق و بدون جابه‌جایی بنویس. متن فارسی راست‌به‌چپ و فرمول‌ها چپ‌به‌راست باشند. هیچ فرمولی را صرفاً برای زیبایی تغییر نده و داده یا نماد جدید اختراع نکن. قبل از خروجی، توازن آکولادها، باز و بسته بودن محیط‌های LaTeX، نام محیط‌ها و تطابق نمادها با صورت سؤال را بررسی کن.",
     languageExamInstructions,
     "تعداد سؤال‌های اصلی را دقیقاً " + requestedQuestionCount + " عدد بساز؛ نه کمتر و نه بیشتر. اگر تعداد بیشتر از ۲۰ است، آن را به‌عنوان سقف یا محدودیت مدل تلقی نکن؛ همه سؤال‌ها را با شماره‌گذاری پیوسته در همان آرایه questions تولید کن و هیچ سؤال را به علت طول خروجی حذف نکن. نمره کل آزمون دقیقاً " + requestedTotalScore + " است و مقدار totalScore و مجموع score تمام سؤال‌های اصلی باید دقیقاً همین عدد باشد. قبل از خروجی، بارم تک‌تک سؤال‌ها را جمع بزن و اختلاف را برطرف کن؛ هیچ گرد کردن یا تغییر مقیاس خودکار انجام نده. تعداد سؤال را با تعداد زیربخش‌ها اشتباه نگیر. تمام قواعد قالب JSON، بارم‌بندی، سطح پایه، استقلال سؤال‌ها و استاندارد علمی را رعایت کن. برای هر زیربخش بارم جداگانه را داخل متن همان زیربخش به شکل «(۰٫۲۵ نمره)» یا «(۰٫۵ نمره)» بنویس. جمع زیربخش‌ها باید دقیقاً با بارم سؤال اصلی برابر باشد.",
     answerKeyInstructions,
@@ -561,7 +561,7 @@ async function generateExamInStages(
   const reviewed = await generateExamStageWithRetry(withStage([
     "مرحله ۳ از ۳ — بازبینی مستقل، اصلاح و نهایی‌سازی آزمون.",
     "نقشه تحلیل مرحله اول:\n" + analysis.text,
-    "استاندارد قطعی نگارش ریاضی و فرمول‌ها: تمام عبارت‌های ریاضی را با LaTeX معتبر بنویس؛ برای فرمول درون‌خطی از \\( ... \\) و برای فرمول مستقل از \\[ ... \\] استفاده کن. ماتریس‌ها را الزاماً با کروشه مربعی و محیط \\begin{bmatrix} ... \\end{bmatrix} بنویس؛ از pmatrix و پرانتز گرد برای قاب ماتریس استفاده نکن. دترمینان را با vmatrix بنویس. برای دستگاه معادلات از aligned یا cases متناسب با ساختار استفاده کن. کسرها را با \\frac، رادیکال را با \\sqrt، توان و اندیس را با آکولادهای دقیق مانند x^{2} و a_{n} بنویس. نمادها و عملگرهای استاندارد را دقیق به‌کار ببر: \\times، \\cdot، \\div، \\leq، \\geq، \\neq، \\approx، \\in، \\notin، \\subseteq، \\cup، \\cap، \\emptyset، \\Rightarrow. بردار، زاویه، درجه، قدرمطلق، اندازه، مختصات و واحدها را با نماد درست و بدون جایگزینی تقریبی نمایش بده. اعداد اعشاری، علامت منفی، پرانتزهای داخل عبارت و جداکننده‌های ریاضی را دقیق و بدون جابه‌جایی بنویس. متن فارسی راست‌به‌چپ و فرمول‌ها چپ‌به‌راست باشند. هیچ فرمولی را صرفاً برای زیبایی تغییر نده و داده یا نماد جدید اختراع نکن. قبل از خروجی، توازن آکولادها، باز و بسته بودن محیط‌های LaTeX، نام محیط‌ها و تطابق نمادها با صورت سؤال را بررسی کن.",
+    "استاندارد قطعی نگارش ریاضی و فرمول‌ها: تمام عبارت‌های ریاضی را با LaTeX معتبر بنویس؛ برای فرمول درون‌خطی از \\( ... \\) و برای فرمول مستقل از \\[ ... \\] استفاده کن. ماتریس‌ها را الزاماً با کروشه مربعی و محیط \\begin{bmatrix} ... \\end{bmatrix} بنویس؛ از pmatrix و پرانتز گرد برای قاب ماتریس استفاده نکن. دترمینان را با vmatrix بنویس. برای دستگاه معادلات از aligned یا cases متناسب با ساختار استفاده کن. کسرها را با \\frac، رادیکال را با \\sqrt، توان و اندیس را با آکولادهای دقیق مانند x^{2} و a_{n} بنویس. نمادها و عملگرهای استاندارد را دقیق به‌کار ببر: \\times، \\cdot، \\div، \\leq، \\geq، \neq، \\approx، \\in، \notin، \\subseteq، \\cup، \\cap، \\emptyset، \\Rightarrow. بردار، زاویه، درجه، قدرمطلق، اندازه، مختصات و واحدها را با نماد درست و بدون جایگزینی تقریبی نمایش بده. اعداد اعشاری، علامت منفی، پرانتزهای داخل عبارت و جداکننده‌های ریاضی را دقیق و بدون جابه‌جایی بنویس. متن فارسی راست‌به‌چپ و فرمول‌ها چپ‌به‌راست باشند. هیچ فرمولی را صرفاً برای زیبایی تغییر نده و داده یا نماد جدید اختراع نکن. قبل از خروجی، توازن آکولادها، باز و بسته بودن محیط‌های LaTeX، نام محیط‌ها و تطابق نمادها با صورت سؤال را بررسی کن.",
     languageExamInstructions,
     "پیش‌نویس مرحله دوم:\n" + draft.text,
     "اکنون مانند دبیر ممتحن سخت‌گیر، تمام سؤال‌ها را یک‌به‌یک حل و بررسی کن: انطباق با مبحث و کتاب، شباهت بیش از حد به نمونه بانک، وضوح صورت سؤال، کفایت داده‌ها، یکتایی پاسخ، صحت علمی و محاسبات، واحدها، سطح دشواری، تناسب بارم با زمان و جمع بارم هر زیربخش.",
@@ -925,7 +925,7 @@ async function buildStudyFilesContext(): Promise<string> {
     "فهرست فایل‌های آموزشی فعال و قابل دسترس در کتابخانه مشترک REPLIK (داده واقعی پایگاه داده):",
     rows.length ? JSON.stringify(rows).slice(0, 14000) : "در حال حاضر هیچ فایل فعالی ثبت نشده است.",
     "این اطلاعات فقط برای پاسخ به پرسش درباره فایل‌ها و منابع درسی است. فقط فایل‌هایی را معرفی کن که در این فهرست وجود دارند؛ نام، درس و توضیحات را حدس نزن. اگر کاربر خواست فهرست فایل‌ها را ببیند، فایل‌ها را مرتب و خوانا بر اساس درس فهرست کن. وجود فایل به معنی امکان خواندن محتوای PDF نیست؛ فقط مشخصات فهرست در دسترس توست.",
-  ].join("\\n");
+  ].join("\n");
 }
 
 
@@ -1140,23 +1140,23 @@ export async function streamAIActivity(req: Request, res: Response): Promise<voi
   const unsubscribe = subscribeAIActivity(activityId, String(user._id), (event) => {
     if (res.writableEnded) return;
     if (event.type === "ready") {
-      res.write("event: ready\\ndata: {}\\n\\n");
+      res.write("event: ready\ndata: {}\n\n");
     } else if (event.type === "activity") {
-      res.write("event: activity\\ndata: " + JSON.stringify(event.data) + "\\n\\n");
+      res.write("event: activity\ndata: " + JSON.stringify(event.data) + "\n\n");
     } else {
-      res.write("event: done\\ndata: {}\\n\\n");
+      res.write("event: done\ndata: {}\n\n");
       res.end();
     }
   });
 
   if (!unsubscribe) {
-    res.write("event: error\\ndata: {\"message\":\"فعالیت پیدا نشد.\"}\\n\\n");
+    res.write("event: error\ndata: {\"message\":\"فعالیت پیدا نشد.\"}\n\n");
     res.end();
     return;
   }
 
   const heartbeat = setInterval(() => {
-    if (!res.writableEnded) res.write(": keep-alive\\n\\n");
+    if (!res.writableEnded) res.write(": keep-alive\n\n");
   }, 15_000);
   const close = () => {
     clearInterval(heartbeat);
@@ -1199,6 +1199,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   }
 
   const user = res.locals.user as AuthUser;
+  const activityId = parsed.data.activityId;
+  if (activityId) res.once("finish", () => finishAIActivity(activityId, String(user._id)));
+  const reportAIActivity = (step: AIActivityStep) => publishAIActivity(activityId, String(user._id), step);
   const timeZone = normalizeTimeZone(parsed.data.timeZone);
   const studentProfileContext = user.role === "student"
     ? await buildStudentProfileContext(user, user._id, timeZone)
@@ -1438,6 +1441,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
+    onActivity: activityId ? reportAIActivity : undefined,
     // The model can propose app/navigation actions with app permission, or
     // visual pointer actions only when the user shared a screen frame.
     orbitActionMode: Boolean(parsed.data.orbitActionMode && selectedProvider === "gemini" &&
