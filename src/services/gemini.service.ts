@@ -4,6 +4,7 @@ import { getConfiguredGeminiApiKeys } from "../utils/gemini-keys.js";
 import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
 import { executePlannerTool, plannerToolDeclarations, type PlannerProposal, type PlannerDeletionProposal } from "./planner-tools.service.js";
+import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 import { orbitActionToolDeclaration, parseOrbitActionProposal, type OrbitActionProposal } from "./orbit-action-proposal.service.js";
 
 export type GeminiMessage = {
@@ -187,6 +188,7 @@ async function callModel(
   apiKey?: string,
   allowPlannerTools = false,
   allowOrbitActionTools = false,
+  onActivity?: (step: AIActivityStep) => void,
 ): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   const ai = createAI(timeoutMs, apiKey);
   const functionDeclarations = [
@@ -219,6 +221,7 @@ async function callModel(
       const name = call.name ?? "";
       const args = call.args ?? {};
       if (name === "propose_orbit_action" && allowOrbitActionTools) {
+        onActivity?.(plannerToolActivity(name));
         const parsedAction = parseOrbitActionProposal(args);
         if (parsedAction) {
           orbitActionProposal = parsedAction;
@@ -232,6 +235,7 @@ async function callModel(
         functionResponses.push({ functionResponse: { name, response: { ok: false, error: "این ابزار برای این نشست در دسترس نیست." } } });
         continue;
       }
+      onActivity?.(plannerToolActivity(name));
       const executed = await executePlannerTool(name, args, studentId);
       if (executed.proposal) proposal = executed.proposal;
       if (executed.deletionProposal) deletionProposal = executed.deletionProposal;
@@ -284,6 +288,7 @@ export async function generateGeminiReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    onActivity?: (step: AIActivityStep) => void;
     orbitActionMode?: boolean;
     orbitAppMode?: boolean;
     orbitBrowserMode?: boolean;
@@ -448,6 +453,7 @@ export async function generateGeminiReply(
         apiKey,
         student.plannerToolsEnabled,
         student.orbitActionMode,
+        student.onActivity,
       );
       lastFinishReason = finishReason;
 
