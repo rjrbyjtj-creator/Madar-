@@ -23,6 +23,7 @@ import { renderExamPaperHtml, renderExamAnswerKeyHtml } from "../services/exam-p
 import { physicsDiagramSchema, renderPhysicsDiagram } from "../services/physics-diagram.service.js";
 import { retrieveQuestionBankContext } from "../services/question-bank-store.service.js";
 import { getExamSourceLibrary } from "../services/exam-source-library.service.js";
+import { finishAIActivity, publishAIActivity, subscribeAIActivity, type AIActivityStep } from "../services/ai-activity.service.js";
 
 const messageSchema = z.object({
   role: z.enum(["user", "model"]),
@@ -31,6 +32,7 @@ const messageSchema = z.object({
 
 const chatSchema = z.object({
   conversationId: z.string().nullable().optional(),
+  activityId: z.string().uuid().optional(),
   attachmentId: z.string().optional(),
   model: z.enum(["gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
   modelId: z.string().optional(),
@@ -1119,6 +1121,49 @@ export async function uploadChatDocument(req: Request, res: Response): Promise<v
     mimeType,
     expiresAt,
   });
+}
+
+export async function streamAIActivity(req: Request, res: Response): Promise<void> {
+  const user = res.locals.user as AuthUser;
+  const activityId = String(req.params.id ?? "");
+  if (!z.string().uuid().safeParse(activityId).success) {
+    throw new AppError(400, "INVALID_AI_ACTIVITY_ID", "شناسه فعالیت معتبر نیست.");
+  }
+
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const unsubscribe = subscribeAIActivity(activityId, String(user._id), (event) => {
+    if (res.writableEnded) return;
+    if (event.type === "ready") {
+      res.write("event: ready\\ndata: {}\\n\\n");
+    } else if (event.type === "activity") {
+      res.write("event: activity\\ndata: " + JSON.stringify(event.data) + "\\n\\n");
+    } else {
+      res.write("event: done\\ndata: {}\\n\\n");
+      res.end();
+    }
+  });
+
+  if (!unsubscribe) {
+    res.write("event: error\\ndata: {\"message\":\"فعالیت پیدا نشد.\"}\\n\\n");
+    res.end();
+    return;
+  }
+
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": keep-alive\\n\\n");
+  }, 15_000);
+  const close = () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  };
+  req.on("close", close);
+  res.on("close", close);
 }
 
 export async function getAIJob(req: Request, res: Response): Promise<void> {
