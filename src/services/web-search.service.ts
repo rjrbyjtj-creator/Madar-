@@ -39,34 +39,52 @@ function safeResultUrl(raw: string): string | null {
 
 async function searchOpenSerp(query: string, limit: number): Promise<WebSearchResult[]> {
   if (!env.OPENSERP_BASE_URL) return [];
-  const endpoint = new URL("/google/search", env.OPENSERP_BASE_URL);
-  endpoint.searchParams.set("text", query);
-  endpoint.searchParams.set("limit", String(limit));
-  endpoint.searchParams.set("format", "json");
-  const response = await fetch(endpoint, {
-    headers: { "Accept": "application/json" },
-    signal: AbortSignal.timeout(18_000),
-  });
-  if (!response.ok) throw new Error(`OpenSERP returned HTTP ${response.status}.`);
-  const payload = await response.json() as {
-    results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
-  };
-  const rows = Array.isArray(payload.results) ? payload.results : [];
-  const results: WebSearchResult[] = [];
-  for (const row of rows) {
-    if (row.type && row.type !== "organic") continue;
-    const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
-    if (!url || results.some((item) => item.url === url)) continue;
-    results.push({
-      title: cleanText(row.title ?? "", 220) || url,
-      url,
-      snippet: cleanText(row.snippet ?? "", 700),
-      source: row.engine || new URL(url).hostname,
-    });
-    if (results.length >= limit) break;
+
+  // Raw mode can be blocked by some engines depending on the hosting IP.
+  // Try the available engines in order and use the first one returning valid results.
+  const engines = ["google", "baidu", "yandex", "ecosia"] as const;
+  const failures: string[] = [];
+  for (const engine of engines) {
+    const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
+    endpoint.searchParams.set("text", query);
+    endpoint.searchParams.set("limit", String(limit));
+    endpoint.searchParams.set("format", "json");
+    try {
+      const response = await fetch(endpoint, {
+        headers: { "Accept": "application/json" },
+        signal: AbortSignal.timeout(7_000),
+      });
+      if (!response.ok) {
+        failures.push(`${engine}: HTTP ${response.status}`);
+        continue;
+      }
+      const payload = await response.json() as {
+        results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+      };
+      const rows = Array.isArray(payload.results) ? payload.results : [];
+      const results: WebSearchResult[] = [];
+      for (const row of rows) {
+        if (row.type && row.type !== "organic") continue;
+        const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+        if (!url || results.some((item) => item.url === url)) continue;
+        results.push({
+          title: cleanText(row.title ?? "", 220) || url,
+          url,
+          snippet: cleanText(row.snippet ?? "", 700),
+          source: row.engine || engine,
+        });
+        if (results.length >= limit) break;
+      }
+      if (results.length) {
+        console.info(`[WEB_SEARCH] OpenSERP engine ${engine} returned ${results.length} results.`);
+        return results;
+      }
+      failures.push(`${engine}: no usable results`);
+    } catch (error) {
+      failures.push(`${engine}: ${error instanceof Error ? error.message.slice(0, 100) : "request failed"}`);
+    }
   }
-  if (!results.length) throw new Error("OpenSERP returned no usable organic results.");
-  return results;
+  throw new Error(`OpenSERP engines unavailable (${failures.join("; ")}).`);
 }
 
 export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
