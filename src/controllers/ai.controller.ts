@@ -420,7 +420,7 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
         ? ["cloudflare", "gemini", "groq"]
         : researchTask
           ? ["cloudflare", "gemini", "groq"]
-          : ["cloudflare", "gemini", "groq", "openrouter"];
+          : ["cloudflare", "gemini", "groq"];
   const available = priorities.filter((provider) => configured[provider]);
   console.info("[REPLIK_ROUTER] provider order", {
     task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
@@ -1649,7 +1649,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
             ? selectedProvider === "gemini"
               ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, selectedGeminiModelId, requestedExamQuestionCount, requestedExamTotalScore)
               : { text: JSON.stringify({ clarification: "برای تحلیل PDF پیوست‌شده در همین گفتگو، فعلاً باید Gemini را انتخاب کنی. برای استفاده از مدل‌های دیگر، فایل کتاب و بانک سؤال باید در کتابخانه متنیِ قابل بازیابی REPLIK موجود باشند." }) }
-            : await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
+            : await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
       : isReplikMode
         ? await (async () => {
             const needsGeminiOnly = Boolean(
