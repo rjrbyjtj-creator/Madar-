@@ -2,11 +2,11 @@ import mongoose from "mongoose";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 import {
-  executePlannerTool,
-  plannerToolDeclarations,
-  type PlannerProposal,
-  type PlannerDeletionProposal,
-} from "./planner-tools.service.js";
+  executeAssistantTool,
+  getAssistantToolDeclarations,
+  ASSISTANT_TOOL_INSTRUCTION,
+} from "./assistant-tools.service.js";
+import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
 import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const GROQ_MODEL_IDS = [
@@ -150,8 +150,8 @@ async function requestGroqWithFallback(
   if (lastResponse) return lastResponse;
   throw new AppError(502, "GROQ_PROVIDER_ERROR", "تمام تلاش‌ها برای اتصال به حساب‌های Groq ناموفق بود.");
 }
-function toolDefinitions() {
-  return plannerToolDeclarations.map((tool) => ({
+function toolDefinitions(includePlannerTools: boolean) {
+  return getAssistantToolDeclarations(includePlannerTools).map((tool) => ({
     type: "function" as const,
     function: {
       name: tool.name,
@@ -205,6 +205,7 @@ export async function generateGroqReply(
 
   const system = [
     SYSTEM_INSTRUCTION,
+    ASSISTANT_TOOL_INSTRUCTION,
     plannerRules,
     student.studentProfileContext ?? "",
     student.plannerContext ?? "",
@@ -224,7 +225,7 @@ export async function generateGroqReply(
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
-  const tools = student.userId && student.plannerToolsEnabled ? toolDefinitions() : undefined;
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled));
 
   try {
     for (let round = 0; round < 5; round += 1) {
@@ -235,7 +236,7 @@ export async function generateGroqReply(
         // Long-form exam generation retains its larger output allowance.
         max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 4096 : student.articleWriterContext ? 2048 : 1024,
         ...(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? { response_format: { type: "json_object" } } : {}),
-        ...(tools ? { tools, tool_choice: "auto", parallel_tool_calls: false } : {}),
+        tools, tool_choice: "auto", parallel_tool_calls: false,
       }, student.requestDeadlineMs);
 
       if (!response.ok) {
@@ -278,9 +279,12 @@ export async function generateGroqReply(
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
         student.onActivity?.(plannerToolActivity(call.function.name));
-        const executed = student.userId
-          ? await executePlannerTool(call.function.name, args, student.userId)
-          : { result: { ok: false, error: "ابزار برنامه‌ریزی در دسترس نیست." } };
+        const executed = await executeAssistantTool(
+          call.function.name,
+          args,
+          student.userId,
+          Boolean(student.userId && student.plannerToolsEnabled),
+        );
         if (executed.proposal) proposal = executed.proposal;
         if (executed.deletionProposal) deletionProposal = executed.deletionProposal;
         chatMessages.push({
