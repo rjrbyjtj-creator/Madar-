@@ -53,6 +53,31 @@ const chatSchema = z.object({
 
 type AuthUser = { _id: mongoose.Types.ObjectId; name?: string; role?: string; schoolName?: string; officialSchoolName?: string; grade?: string; fieldOfStudy?: string };
 
+function normalizeWebIntentText(value: string): string {
+  return value
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, " ")
+    .replace(/[ۀة]/g, "ه")
+    .replace(/[!؟?،؛,:.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isExplicitWebSearchRequest(message: string): boolean {
+  const text = normalizeWebIntentText(message);
+  const searchVerb = /(?:سرچ|جست\s*وجو|جستجو|بگرد|بگردی|بگردید|گوگل\s*کن|سرچ\s*بزن|جستجو\s*کن|جست\s*وجو\s*کن|پیدا\s*کن|پیداش\s*کن|برو\s*(?:و\s*)?ببین|بررسی\s*کن|نگاه\s*کن|در\s*بیار|درآور)/i.test(text);
+  const webScope = /(?:اینترنت|وب|آنلاین|سایت|گوگل|موتور\s*جستجو|منابع\s*آنلاین|صفحات\s*وب)/i.test(text);
+  const explicitSearchWord = /(?:سرچ|جست\s*وجو|جستجو)/i.test(text);
+  const freshTopic = /(?:خبر|اخبار|قیمت|نرخ|آب\s*و\s*هوا|وضعیت|نسخه|آپدیت|به\s*روزرسانی|انتشار|رویداد|نتیجه|اطلاعات\s*جدید|جدیدترین|آخرین)/i.test(text);
+  const timeOrFreshness = /(?:امروز|فردا|این\s*هفته|این\s*ماه|امسال|جدید|جدیدترین|آخرین|فعلی|به\s*روز|به\s*روزترین)/i.test(text);
+  const englishSearch = /\b(?:search|google|look\s*up|browse|find)\b/i.test(text) &&
+    /\b(?:web|website|online|internet|site|latest|current|news|today|price|weather)\b/i.test(text);
+  return explicitSearchWord || (searchVerb && webScope) || (freshTopic && timeOrFreshness) || englishSearch;
+}
+
 function normalizeExamIntentText(value: string): string {
   return value
     .replace(/[يى]/g, "ی")
@@ -1259,20 +1284,44 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const examIntentContext = history.filter((item) => item.role === "user").slice(-6).map((item) => item.content).join("\n");
   const examGenerationMode = isExamGenerationRequest(latestUserMessage, examIntentContext);
 
-  // Shared REPLIK web-search gateway: enrich explicit internet/current-info requests
-  // before invoking the selected provider. Planner and exam-generation flows stay isolated.
+  // Shared REPLIK web-search gateway. Recognize natural Persian requests consistently
+  // and carry an explicit search request into short follow-up turns.
+  const previousUserTurn = [...history].reverse().find((item) => item.role === "user")?.content ?? "";
+  const isSearchFollowup = Boolean(
+    previousUserTurn &&
+    isExplicitWebSearchRequest(previousUserTurn) &&
+    latestUserMessage.length <= 180 &&
+    /(?:بیشتر|ادامه|جزئیات|منبع|لینکش|لینک\s*ها|همین\s*موضوع|درباره\s*همین|نتیجه\s*چی|چی\s*پیدا\s*کردی|خلاصه\s*اش|توضیح\s*بیشتر)/i.test(normalizeWebIntentText(latestUserMessage)) &&
+    !isExplicitWebSearchRequest(latestUserMessage)
+  );
   const shouldSearchInternet =
     !plannerRelevant &&
     !examGenerationMode &&
-    /(سرچ|جست.?وجو|توی اینترنت|در اینترنت|وب.?سایت|منبع آنلاین|اخبار|خبرهای|جدیدترین|آخرین|قیمت روز|وضعیت فعلی|امروز|این هفته|امسال|\bsearch\b|\blook up\b|\bonline\b|\binternet\b|\blatest\b|\bcurrent\b|\btoday\b|\bnews\b|\bprice\b|\bweather\b|\brelease\b|\bversion\b)/i.test(latestUserMessage);
+    (isExplicitWebSearchRequest(latestUserMessage) || isSearchFollowup);
+  const searchQuery = isSearchFollowup
+    ? previousUserTurn + " | پیگیری کاربر: " + latestUserMessage
+    : latestUserMessage;
   let webSearchContext: string | undefined;
   if (shouldSearchInternet) {
     try {
-      console.info("[MCP_WEB_SEARCH] Searching public web for current AI request.");
-      const webResults = await searchWeb(latestUserMessage, 6);
-      webSearchContext = formatSearchContext(latestUserMessage, webResults);
+      console.info("[WEB_SEARCH] Explicit web-search intent detected.", {
+        followup: isSearchFollowup,
+        queryLength: searchQuery.length,
+      });
+      const webResults = await searchWeb(searchQuery, 6);
+      webSearchContext = [
+        "دستور قطعی برای این نوبت: کاربر درخواست جست‌وجوی وب کرده است. جست‌وجو توسط درگاه مشترک REPLIK انجام شده؛ پاسخ را بر پایه نتایج زیر بنویس، لینک منابع مرتبط را ذکر کن و تاریخ/تازگی اطلاعات را در نظر بگیر.",
+        formatSearchContext(searchQuery, webResults),
+      ].join("\n\n");
+      console.info("[WEB_SEARCH] Search succeeded.", { resultCount: webResults.length });
     } catch (error) {
-      console.warn("[MCP_WEB_SEARCH] Search unavailable:", error instanceof Error ? error.message.slice(0, 240) : "unknown error");
+      const reason = error instanceof Error ? error.message.slice(0, 240) : "unknown error";
+      console.warn("[WEB_SEARCH] Search unavailable:", reason);
+      webSearchContext = [
+        "دستور قطعی برای این نوبت: کاربر صریحاً درخواست جست‌وجوی وب کرده است، اما درگاه جست‌وجوی REPLIK در این تلاش نتیجه قابل استفاده دریافت نکرد.",
+        "هرگز وانمود نکن که جست‌وجو انجام شده یا منبعی را دیده‌ای. اطلاعات به‌روز را حدس نزن. کوتاه و شفاف بگو جست‌وجوی زنده فعلاً ناموفق بوده و اگر می‌توانی فقط دانش عمومیِ غیرزمان‌حساس را جداگانه ارائه کن.",
+        "جزئیات فنی خطا: " + reason,
+      ].join("\n");
     }
   }
   const examReferenceFollowup = examGenerationMode &&
