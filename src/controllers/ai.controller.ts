@@ -534,6 +534,7 @@ async function generateExamStageWithFallback(
   minChars: number,
   stageLabel: string,
   remainingStages: number,
+  validateOutput?: (text: string) => boolean,
 ): Promise<{ text: string; provider: ExamProvider; modelId: string }> {
   const sharedDeadline = context.requestDeadlineMs ?? Date.now() + 9 * 60_000;
   let lastError: unknown;
@@ -563,6 +564,9 @@ async function generateExamStageWithFallback(
         minChars,
         stageLabel,
       );
+      if (validateOutput && !validateOutput(result.text)) {
+        throw new Error(stageLabel + " خروجی JSON یا ساختار مورد انتظار را نداشت.");
+      }
       console.info("[EXAM_PIPELINE] stage provider succeeded", {
         stage: stageLabel,
         provider,
@@ -651,7 +655,16 @@ async function generateExamInStages(
     ...context,
     requestDeadlineMs,
     articleWriterContext: "حالت طراحی آزمون تشریحی فعال است. این مرحله فقط تحلیل منبع و ساخت نقشه است؛ سؤال نهایی تولید نکن. پاسخ باید JSON معتبر و فقط شامل نقشه تحلیل باشد."
-  }, stageProviders, modelIds, 400, "تحلیل منبع", 3);
+  }, stageProviders, modelIds, 400, "تحلیل منبع", 3, (text) => {
+    try {
+      const value = extractExamJson(text);
+      return Boolean(value && typeof value === "object" && !Array.isArray(value) &&
+        ["scope", "objectives", "bankPatterns", "coverage", "difficultyDistribution", "scoringPlan"]
+          .every((key) => key in value));
+    } catch {
+      return false;
+    }
+  });
 
   stageProviders = [analysis.provider, ...stageProviders.filter((provider) => provider !== analysis.provider)];
   if (analysis.text.trim().length < 400) {
@@ -676,7 +689,13 @@ async function generateExamInStages(
     availableFilesContext: undefined,
     requestDeadlineMs,
     articleWriterContext: baseInstructions + "\n\nحالت طراحی آزمون تشریحی فعال است. این مرحله تولید نسخه اولیه است؛ نقشه تحلیل را دقیق اجرا کن."
-  }, stageProviders, modelIds, 800, "پیش‌نویس آزمون", 2);
+  }, stageProviders, modelIds, 800, "پیش‌نویس آزمون", 2, (text) => {
+    try {
+      return generatedExamSchema.safeParse(extractExamJson(text)).success;
+    } catch {
+      return false;
+    }
+  });
 
   stageProviders = [draft.provider, ...stageProviders.filter((provider) => provider !== draft.provider)];
   if (draft.text.trim().length < 800) {
@@ -702,7 +721,19 @@ async function generateExamInStages(
     availableFilesContext: undefined,
     requestDeadlineMs,
     articleWriterContext: baseInstructions + "\n\nحالت طراحی آزمون تشریحی فعال است. این مرحله بازبین مستقل است؛ خطاها را اصلاح کن و فقط JSON نهایی را برگردان."
-  }, stageProviders, modelIds, 800, "بازبینی نهایی آزمون", 1);
+  }, stageProviders, modelIds, 800, "بازبینی نهایی آزمون", 1, (text) => {
+    try {
+      const candidate = generatedExamSchema.safeParse(extractExamJson(text));
+      if (!candidate.success) return false;
+      const scoreSum = candidate.data.questions.reduce((total, question) => total + question.score, 0);
+      return candidate.data.questions.length === requestedQuestionCount &&
+        candidate.data.questions.every((question, index) => question.number === index + 1) &&
+        Math.abs(scoreSum - requestedTotalScore) <= 0.001 &&
+        Math.abs(candidate.data.totalScore - requestedTotalScore) <= 0.001;
+    } catch {
+      return false;
+    }
+  });
 
   stageProviders = [reviewed.provider, ...stageProviders.filter((provider) => provider !== reviewed.provider)];
   if (reviewed.text.trim().length < 800) {
@@ -1653,6 +1684,14 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     cloudflare: isReplikMode ? CLOUDFLARE_MODEL_IDS[0] : (parsed.data.modelId ?? CLOUDFLARE_MODEL_IDS[0]),
     coarena: parsed.data.modelId ?? "gemini-3-8-flash",
   };
+  if (examGenerationMode) {
+    console.info("[EXAM_PIPELINE] provider plan", {
+      providers: examProviderCandidates,
+      modelIds: examProviderCandidates.map((provider) => ({ provider, modelId: examModelIds[provider] })),
+      sourceMode: geminiOnlyExamSource ? "gemini-pdf" : hasIndexedExamSources ? "indexed-text" : "general-knowledge",
+      webSearchEnabled: false,
+    });
+  }
 
   const aiStudentContext = {
     name: user.name,
