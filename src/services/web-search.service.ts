@@ -40,51 +40,96 @@ function safeResultUrl(raw: string): string | null {
 async function searchOpenSerp(query: string, limit: number): Promise<WebSearchResult[]> {
   if (!env.OPENSERP_BASE_URL) return [];
 
-  // Raw mode can be blocked by some engines depending on the hosting IP.
-  // Try the available engines in order and use the first one returning valid results.
-  const engines = ["google", "baidu", "yandex", "ecosia"] as const;
-  const failures: string[] = [];
-  for (const engine of engines) {
+  const controller = new AbortController();
+  const searchEngine = async (engine: "google" | "baidu" | "yandex" | "ecosia", timeoutMs: number) => {
     const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
     endpoint.searchParams.set("text", query);
     endpoint.searchParams.set("limit", String(limit));
     endpoint.searchParams.set("format", "json");
-    try {
-      const response = await fetch(endpoint, {
-        headers: { "Accept": "application/json" },
-        signal: AbortSignal.timeout(7_000),
+    const response = await fetch(endpoint, {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
+    });
+    if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
+    const payload = await response.json() as {
+      results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+    };
+    const rows = Array.isArray(payload.results) ? payload.results : [];
+    const results: WebSearchResult[] = [];
+    for (const row of rows) {
+      if (row.type && row.type !== "organic") continue;
+      const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+      if (!url || results.some((item) => item.url === url)) continue;
+      results.push({
+        title: cleanText(row.title ?? "", 220) || url,
+        url,
+        snippet: cleanText(row.snippet ?? "", 700),
+        source: row.engine || engine,
       });
-      if (!response.ok) {
-        failures.push(`${engine}: HTTP ${response.status}`);
-        continue;
-      }
-      const payload = await response.json() as {
-        results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
-      };
-      const rows = Array.isArray(payload.results) ? payload.results : [];
-      const results: WebSearchResult[] = [];
-      for (const row of rows) {
-        if (row.type && row.type !== "organic") continue;
-        const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
-        if (!url || results.some((item) => item.url === url)) continue;
-        results.push({
-          title: cleanText(row.title ?? "", 220) || url,
-          url,
-          snippet: cleanText(row.snippet ?? "", 700),
-          source: row.engine || engine,
-        });
-        if (results.length >= limit) break;
-      }
-      if (results.length) {
-        console.info(`[WEB_SEARCH] OpenSERP engine ${engine} returned ${results.length} results.`);
-        return results;
-      }
-      failures.push(`${engine}: no usable results`);
-    } catch (error) {
-      failures.push(`${engine}: ${error instanceof Error ? error.message.slice(0, 100) : "request failed"}`);
+      if (results.length >= limit) break;
     }
+    if (!results.length) throw new Error(`${engine}: no usable results`);
+    return { engine, results };
+  };
+
+  try {
+    // The known working engine and Google are raced together instead of
+    // waiting up to 7 seconds for each blocked engine sequentially.
+    try {
+      const first = await Promise.any([
+        searchEngine("baidu", 5_000),
+        searchEngine("google", 5_000),
+      ]);
+      controller.abort();
+      console.info(`[WEB_SEARCH] OpenSERP ${first.engine} returned ${first.results.length} results.`);
+      return first.results;
+    } catch {
+      // If both primary engines fail, try the remaining engines together.
+    }
+
+    const fallbackController = new AbortController();
+    try {
+      const fallback = await Promise.any(
+        (["yandex", "ecosia"] as const).map(async (engine) => {
+          const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
+          endpoint.searchParams.set("text", query);
+          endpoint.searchParams.set("limit", String(limit));
+          endpoint.searchParams.set("format", "json");
+          const response = await fetch(endpoint, {
+            headers: { "Accept": "application/json" },
+            signal: AbortSignal.any([fallbackController.signal, AbortSignal.timeout(3_500)]),
+          });
+          if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
+          const payload = await response.json() as {
+            results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+          };
+          const rows = Array.isArray(payload.results) ? payload.results : [];
+          const results: WebSearchResult[] = [];
+          for (const row of rows) {
+            if (row.type && row.type !== "organic") continue;
+            const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+            if (!url || results.some((item) => item.url === url)) continue;
+            results.push({
+              title: cleanText(row.title ?? "", 220) || url,
+              url,
+              snippet: cleanText(row.snippet ?? "", 700),
+              source: row.engine || engine,
+            });
+            if (results.length >= limit) break;
+          }
+          if (!results.length) throw new Error(`${engine}: no usable results`);
+          return { engine, results };
+        }),
+      );
+      fallbackController.abort();
+      console.info(`[WEB_SEARCH] OpenSERP fallback ${fallback.engine} returned ${fallback.results.length} results.`);
+      return fallback.results;
+    } catch {
+      throw new Error("OpenSERP search engines did not return usable results within the time limit.");
+    }
+  } finally {
+    controller.abort();
   }
-  throw new Error(`OpenSERP engines unavailable (${failures.join("; ")}).`);
 }
 
 export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
