@@ -150,8 +150,8 @@ async function requestGroqWithFallback(
   if (lastResponse) return lastResponse;
   throw new AppError(502, "GROQ_PROVIDER_ERROR", "تمام تلاش‌ها برای اتصال به حساب‌های Groq ناموفق بود.");
 }
-function toolDefinitions(includePlannerTools: boolean) {
-  return getAssistantToolDeclarations(includePlannerTools).map((tool) => ({
+function toolDefinitions(includePlannerTools: boolean, includeWebTools = true) {
+  return getAssistantToolDeclarations(includePlannerTools, includeWebTools).map((tool) => ({
     type: "function" as const,
     function: {
       name: tool.name,
@@ -225,7 +225,8 @@ export async function generateGroqReply(
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled));
+  const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled), !examToolMode);
 
   try {
     for (let round = 0; round < 5; round += 1) {
