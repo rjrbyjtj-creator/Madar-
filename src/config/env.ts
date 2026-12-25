@@ -33,7 +33,6 @@ const envSchema = z.object({
   GROQ_API_KEY_5: z.string().default(""),
   GROQ_API_KEY_6: z.string().default(""),
   GROQ_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
-  OPENROUTER_API_KEY: z.string().default(""),
   COARENA_API_KEY: z.string().default(""),
   COARENA_API_KEY_2: z.string().default(""),
   COARENA_API_KEY_3: z.string().default(""),
