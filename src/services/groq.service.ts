@@ -120,8 +120,10 @@ async function requestGroqWithFallback(
       if (response.ok) return response;
       lastResponse = response.clone();
       const errorBody = await response.text();
-      const retryable = [401, 403, 429, 500, 502, 503, 504].includes(response.status);
-      const modelFallbackEligible = [400, 404, 422].includes(response.status) && modelIndex === 0;
+      // Groq can return HTTP 413 for TPM/token-budget limits. Try the
+      // alternate model first, then another configured account if needed.
+      const retryable = [401, 403, 413, 429, 500, 502, 503, 504].includes(response.status);
+      const modelFallbackEligible = [400, 404, 413, 422].includes(response.status) && modelIndex === 0;
 
       console.warn("[AI] Groq key/model attempt failed", {
         keyNumber: keyIndex + 1,
@@ -229,7 +231,9 @@ export async function generateGroqReply(
       const response = await requestGroqWithFallback(modelId, {
         messages: chatMessages,
         temperature: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 0.2 : 0.6,
-        max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 4096 : student.articleWriterContext ? 4096 : 2048,
+        // Keep ordinary chats below Groq's smaller per-minute token budgets.
+        // Long-form exam generation retains its larger output allowance.
+        max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 4096 : student.articleWriterContext ? 2048 : 1024,
         ...(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? { response_format: { type: "json_object" } } : {}),
         ...(tools ? { tools, tool_choice: "auto", parallel_tool_calls: false } : {}),
       }, student.requestDeadlineMs);
