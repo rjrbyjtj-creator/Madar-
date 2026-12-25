@@ -41,9 +41,10 @@ export const GEMINI_MODEL_IDS = [
 
 const TTS_MODEL = env.GEMINI_TTS_MODEL;
 
-/** Hard cap so a single slow model never burns 30–60s. */
-const PRIMARY_TIMEOUT_MS = 600_000;
-const FALLBACK_TIMEOUT_MS = 600_000;
+/** Bound provider latency; transient Gemini outages must not hold a chat open for minutes. */
+const PRIMARY_TIMEOUT_MS = 45_000;
+const FALLBACK_TIMEOUT_MS = 30_000;
+const DEFAULT_CHAT_DEADLINE_MS = 90_000;
 
 function getGeminiApiKeys(): string[] {
   return getConfiguredGeminiApiKeys(env);
@@ -431,9 +432,10 @@ export async function generateGeminiReply(
   // File URIs are scoped to the Google Cloud project that uploaded them.
   // Requests carrying files must stay on the primary key; text-only chats can rotate keys.
   const apiKeys = hasAttachedFiles ? getGeminiApiKeys().slice(0, 1) : getGeminiApiKeys();
+  const requestDeadlineAt = student.requestDeadlineMs ?? (Date.now() + DEFAULT_CHAT_DEADLINE_MS);
   for (const { model, timeoutMs } of attempts) {
     for (let keyAttempt = 0; keyAttempt < apiKeys.length; keyAttempt += 1) {
-    const remainingMs = student.requestDeadlineMs ? student.requestDeadlineMs - Date.now() : timeoutMs;
+    const remainingMs = requestDeadlineAt - Date.now();
     if (remainingMs <= 0) {
       lastStatus = 504;
       break;
