@@ -59,8 +59,8 @@ function errorText(error: unknown): string {
     .slice(0, 500);
 }
 
-function toolDefinitions(includePlannerTools: boolean) {
-  return getAssistantToolDeclarations(includePlannerTools).map((tool) => ({
+function toolDefinitions(includePlannerTools: boolean, includeWebTools = true) {
+  return getAssistantToolDeclarations(includePlannerTools, includeWebTools).map((tool) => ({
     type: "function" as const,
     function: {
       name: tool.name,
@@ -134,7 +134,8 @@ export async function generateCloudflareReply(
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled));
+  const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled), !examToolMode);
 
   try {
     for (let round = 0; round < 5; round += 1) {
