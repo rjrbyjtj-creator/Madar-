@@ -8,6 +8,7 @@ import { apiLimiter } from "./middlewares/rateLimit.js";
 import { requestLogger } from "./middlewares/requestLogger.js";
 import { loadBalancerProxy } from "./middlewares/loadBalancer.js";
 import { apiRouter } from "./routes/index.js";
+import { mcpRouter, pluginRouter } from "./routes/plugin.routes.js";
 import { verifyPeerHealthRequest } from "./utils/peer-health.js";
 
 const EXTRA_ORIGINS = ["https://rjrbyjtj-creator.github.io"];
@@ -59,6 +60,10 @@ export function createApp() {
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ status: "ok" });
   });
+
+  // Public, read-only MCP connector for ChatGPT plus a small website test API.
+  app.use("/mcp", mcpRouter);
+  app.use("/plugin", pluginRouter);
 
   // Authenticated peer-only health check; sensitive cluster metadata never appears on public /health.
   app.get("/internal/peer-health", (req: Request, res: Response) => {

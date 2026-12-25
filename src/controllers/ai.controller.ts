@@ -24,6 +24,7 @@ import { physicsDiagramSchema, renderPhysicsDiagram } from "../services/physics-
 import { retrieveQuestionBankContext } from "../services/question-bank-store.service.js";
 import { getExamSourceLibrary } from "../services/exam-source-library.service.js";
 import { finishAIActivity, publishAIActivity, subscribeAIActivity, type AIActivityStep } from "../services/ai-activity.service.js";
+import { formatSearchContext, searchWeb } from "../services/web-search.service.js";
 
 const messageSchema = z.object({
   role: z.enum(["user", "model"]),
@@ -1257,6 +1258,23 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   // Only previous user turns may carry exam intent forward; assistant prose must not activate exam generation.
   const examIntentContext = history.filter((item) => item.role === "user").slice(-6).map((item) => item.content).join("\n");
   const examGenerationMode = isExamGenerationRequest(latestUserMessage, examIntentContext);
+
+  // Shared REPLIK web-search gateway: enrich explicit internet/current-info requests
+  // before invoking the selected provider. Planner and exam-generation flows stay isolated.
+  const shouldSearchInternet =
+    !plannerRelevant &&
+    !examGenerationMode &&
+    /(سرچ|جست.?وجو|توی اینترنت|در اینترنت|وب.?سایت|منبع آنلاین|اخبار|خبرهای|جدیدترین|آخرین|قیمت روز|وضعیت فعلی|امروز|این هفته|امسال|\\bsearch\\b|\\blook up\\b|\\bonline\\b|\\binternet\\b|\\blatest\\b|\\bcurrent\\b|\\btoday\\b|\\bnews\\b|\\bprice\\b|\\bweather\\b|\\brelease\\b|\\bversion\\b)/i.test(latestUserMessage);
+  let webSearchContext: string | undefined;
+  if (shouldSearchInternet) {
+    try {
+      console.info("[MCP_WEB_SEARCH] Searching public web for current AI request.");
+      const webResults = await searchWeb(latestUserMessage, 6);
+      webSearchContext = formatSearchContext(latestUserMessage, webResults);
+    } catch (error) {
+      console.warn("[MCP_WEB_SEARCH] Search unavailable:", error instanceof Error ? error.message.slice(0, 240) : "unknown error");
+    }
+  }
   const examReferenceFollowup = examGenerationMode &&
     latestUserMessage.length <= 180 &&
     (/(?:همون|همان|همینو|همین\s*رو|اونو|اون\s*رو|با\s*همین\s*(?:شرایط|مشخصات)).{0,60}(?:بساز|طراحی|تهیه|آماده|درست\s*کن)/i.test(normalizeExamIntentText(latestUserMessage)) || (isDetailedAnswerKeyRequested(latestUserMessage) && /(?:همون|همان|همینو|همین\s*رو|این\s*آزمون|آزمون\s*قبلی|برگه\s*قبلی)/i.test(normalizeExamIntentText(latestUserMessage))));
@@ -1454,7 +1472,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     orbitBrowserMode: Boolean(parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini"),
     orbitBrowserContext: parsed.data.orbitBrowserMode && parsed.data.orbitActionMode && selectedProvider === "gemini" ? parsed.data.orbitBrowserContext : undefined,
     localDate: parsed.data.localDate,
-    studentProfileContext,
+    studentProfileContext: [studentProfileContext, webSearchContext].filter(Boolean).join("\\n\\n") || undefined,
     articleWriterContext: examGenerationMode ? [
       "حالت ساخت برگه آزمون فعال است. خروجی نهایی فقط یک JSON معتبر مطابق ساختار تعیین‌شده باشد؛ هیچ سؤال، فهرست سؤال، پاسخ یا توضیح آزمون را به شکل متن چت یا Markdown بیرون JSON ننویس. این JSON در سرور به برگه رسمی قالب‌بندی‌شده تبدیل و به‌صورت فایل قابل پیش‌نمایش و ذخیره به دانش‌آموز نمایش داده می‌شود.",
       "درخواست‌های محاوره‌ای مانند «برام از کتاب ... فلان مبحث یه آزمون بساز»، «یه امتحان فایل‌شده بده»، «از این فصل آزمون بگیر» و عبارت‌های مشابه همگی درخواست ساخت برگه آزمون هستند؛ تا وقتی اطلاعات ضروری منبع یا درس مبهم نیست، سؤال‌ها را در متن چت ننویس.",
@@ -1522,7 +1540,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
           : selectedProvider === "huggingface"
             ? await generateHuggingFaceReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? HUGGINGFACE_MODEL_IDS[0]) as typeof HUGGINGFACE_MODEL_IDS[number])
             : selectedProvider === "coarena"
-              ? ({ ...(await generateCoarenaReply(aiMessages, parsed.data.modelId ?? "gemini-3-8-flash")), planProposal: undefined, planDeletionProposal: undefined })
+              ? ({ ...(await generateCoarenaReply(aiMessages, parsed.data.modelId ?? "gemini-3-8-flash", [studentProfileContext, webSearchContext].filter(Boolean).join("\\n\\n"))), planProposal: undefined, planDeletionProposal: undefined })
               : await generateGeminiReply(
               aiMessages,
               aiStudentContext,
