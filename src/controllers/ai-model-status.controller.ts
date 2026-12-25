@@ -69,14 +69,6 @@ export async function getAIModelStatus(_req: Request, res: Response): Promise<vo
       if (!lastResult) throw new Error("No Groq keys configured");
       return { ...lastResult, quota: quotaHeaders(lastResult.response.headers), message: "هیچ‌یک از کلیدهای Groq در بررسی اتصال پاسخ موفق ندادند." };
     }}),
-      const result = await probe("https://openrouter.ai/api/v1/key", { Authorization: "Bearer " + env.OPENROUTER_API_KEY });
-      const data = result.body?.data ?? result.body ?? {};
-      const limit = numeric(data.limit);
-      const remaining = numeric(data.limit_remaining);
-      const quota: Quota[] = [];
-      if (limit !== null || remaining !== null || numeric(data.usage) !== null) quota.push({ label: "اعتبار حساب", limit, remaining, used: numeric(data.usage), reset: data.is_free_tier ? "طرح رایگان" : null });
-      return { ...result, quota };
-    }}),
     inspectProvider({ id: "cloudflare", name: "Cloudflare Workers AI", configured: Boolean(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID), models: CLOUDFLARE_MODEL_IDS, check: async () => probe("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID) + "/ai/models/search?per_page=1", { Authorization: "Bearer " + env.CLOUDFLARE_API_TOKEN }) }),
     inspectProvider({ id: "coarena", name: "Coarena", configured: Boolean(env.COARENA_API_KEY), models: COARENA_FREE_MODEL_IDS, check: async () => probe("https://coarena.ai/api/v1/models", { Authorization: "Bearer " + env.COARENA_API_KEY }) }),
   ]);
