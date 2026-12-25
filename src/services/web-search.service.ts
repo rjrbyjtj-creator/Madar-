@@ -77,8 +77,8 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
     // waiting up to 7 seconds for each blocked engine sequentially.
     try {
       const first = await Promise.any([
-        searchEngine("baidu", 5_000),
-        searchEngine("google", 5_000),
+        searchEngine("baidu", 4_000),
+        searchEngine("google", 4_000),
       ]);
       controller.abort();
       console.info(`[WEB_SEARCH] OpenSERP ${first.engine} returned ${first.results.length} results.`);
@@ -97,7 +97,7 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
           endpoint.searchParams.set("format", "json");
           const response = await fetch(endpoint, {
             headers: { "Accept": "application/json" },
-            signal: AbortSignal.any([fallbackController.signal, AbortSignal.timeout(3_500)]),
+            signal: AbortSignal.any([fallbackController.signal, AbortSignal.timeout(2_500)]),
           });
           if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
           const payload = await response.json() as {
@@ -154,7 +154,7 @@ export async function searchWeb(query: string, maxResults = 6): Promise<WebSearc
       "Accept": "text/html",
       "User-Agent": "Mozilla/5.0 (compatible; REPLIKSearch/1.0; +https://rjrbyjtj-creator.github.io/Madar-F/)",
     },
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(6_000),
   });
   if (!response.ok) throw new Error(`Search provider returned HTTP ${response.status}.`);
   const html = (await response.text()).slice(0, 2_500_000);
