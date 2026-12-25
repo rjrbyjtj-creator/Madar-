@@ -3,6 +3,7 @@ import {
   chatWithAI,
   getAdvisorConversation,
   getAIJob,
+  streamAIActivity,
   uploadChatDocument,
   getChatAttachment,
   deleteConversation,
@@ -28,6 +29,7 @@ aiRouter.get("/model-status", requireAuth, getAIModelStatus);
 aiRouter.get("/coarena/models", requireAuth, getCoarenaModels);
 aiRouter.get("/attachments/:id", requireAuth, getChatAttachment);
 aiRouter.get("/jobs/:id", requireAuth, getAIJob);
+aiRouter.get("/activity/:id", requireAuth, streamAIActivity);
 aiRouter.get("/conversations", requireAuth, listConversations);
 aiRouter.get("/advisor/conversation", requireAuth, getAdvisorConversation);
 aiRouter.get("/advisor/records", requireAuth, getAdvisorRecords);
