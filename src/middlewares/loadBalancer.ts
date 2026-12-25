@@ -22,6 +22,10 @@ function forcedBackend(path: string, body: any): "railway" | "render" | null {
   // on Railway. Keep these requests there so the two-node random router cannot
   // send them to a node that does not expose the corresponding route/provider.
   if (path === "/ai/transcribe" || path === "/ai/custom-model/test") return "railway";
+  // Keep the unified REPLIK chat pipeline on Render. The Railway peer still
+  // runs an older chat validator, so random routing reintroduces the retired
+  // 2,500-character limit for otherwise valid REPLIK prompts.
+  if (path === "/ai/chat" && body?.model === "replik") return "render";
   if (path === "/ai/chat" && body?.attachmentId) return "render";
   if (path === "/ai/chat" && body?.model === "custom") return "railway";
   // CoArena credentials and its provider adapter live on Render only.
