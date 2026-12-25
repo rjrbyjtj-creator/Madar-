@@ -19,7 +19,6 @@ const envSchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
   BACKEND_ROLE: z.enum(["render", "railway"]).default("render"),
   PEER_BACKEND_URL: z.string().url().or(z.literal("")).default(""),
-  OPENSERP_BASE_URL: z.string().url().or(z.literal("")).default(""),
   LOAD_BALANCER_ENABLED: z.string().default("false").transform((value) => value.toLowerCase() === "true" || value === "1"),
   GEMINI_API_KEY: z.string().default(""),
   GEMINI_API_KEY_2: z.string().default(""),
