@@ -400,7 +400,7 @@ function extractExamJson(raw: string): unknown {
 type ExamProvider = "gemini" | "groq" | "openrouter" | "cloudflare" | "huggingface" | "coarena";
 type ReplikProvider = Exclude<ExamProvider, "coarena">;
 
-function chooseReplikProvider(message: string): ReplikProvider {
+function getReplikProviderOrder(message: string): ReplikProvider[] {
   const configured: Record<ReplikProvider, boolean> = {
     gemini: [env.GEMINI_API_KEY, env.GEMINI_API_KEY_2, env.GEMINI_API_KEY_3, env.GEMINI_API_KEY_4, env.GEMINI_API_KEY_5, env.GEMINI_API_KEY_6].some((key) => key.trim().length > 0),
     groq: [env.GROQ_API_KEY, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5, env.GROQ_API_KEY_6].some((key) => key.trim().length > 0),
@@ -422,13 +422,16 @@ function chooseReplikProvider(message: string): ReplikProvider {
         : researchTask
           ? ["gemini", "openrouter", "huggingface", "groq", "cloudflare"]
           : ["gemini", "openrouter", "groq", "cloudflare", "huggingface"];
-  const selected = priorities.find((provider) => configured[provider]);
-  if (selected) {
-    console.info("[REPLIK_ROUTER] provider selected", { provider: selected, task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general" });
-    return selected;
-  }
-  console.error("[REPLIK_ROUTER] no provider credentials configured");
-  return "gemini";
+  const available = priorities.filter((provider) => configured[provider]);
+  console.info("[REPLIK_ROUTER] provider order", {
+    task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
+    availableProviders: available,
+  });
+  return available.length ? available : ["gemini"];
+}
+
+function chooseReplikProvider(message: string): ReplikProvider {
+  return getReplikProviderOrder(message)[0] ?? "gemini";
 }
 
 async function generateExamStageReply(
@@ -1440,7 +1443,10 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
 
   const exactTodayRead = user.role === "student" &&
     isExactTodayPlanReadRequest(latestUserMessage);
-  const selectedProvider: ExamProvider = parsed.data.model === "replik" ? chooseReplikProvider(latestUserMessage) : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
+  const isReplikMode = parsed.data.model === "replik";
+  const selectedProvider: ExamProvider = isReplikMode
+    ? (parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode ? "gemini" : chooseReplikProvider(latestUserMessage))
+    : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
   // Never pass a model ID belonging to another provider into Gemini.
   const requestedGeminiModelId = selectedProvider === "gemini"
     ? (parsed.data.model === "replik" ? (env.GEMINI_MODEL ?? "gemini-3.8-flash") : (parsed.data.modelId ?? env.GEMINI_MODEL ?? "gemini-3.8-flash"))
@@ -1600,6 +1606,25 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     jobToken: String((res.locals as Record<string, unknown>).examJobToken || "") || undefined,
   } : aiStudentContext;
 
+  const generateProviderReply = async (provider: ExamProvider): Promise<Awaited<ReturnType<typeof generateGeminiReply>>> => {
+    if (provider === "groq") {
+      return generateGroqReply(aiMessages, aiStudentContext, env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number]);
+    }
+    if (provider === "openrouter") {
+      return generateOpenRouterReply(aiMessages, aiStudentContext, OPENROUTER_MODEL_IDS[0]);
+    }
+    if (provider === "cloudflare") {
+      return generateCloudflareReply(aiMessages, aiStudentContext, CLOUDFLARE_MODEL_IDS[0]);
+    }
+    if (provider === "huggingface") {
+      return generateHuggingFaceReply(aiMessages, aiStudentContext, HUGGINGFACE_MODEL_IDS[0]);
+    }
+    if (provider === "coarena") {
+      throw new AppError(503, "PROVIDER_NOT_AVAILABLE", "این سرویس در مسیریاب REPLIK فعال نیست.");
+    }
+    return generateGeminiReply(aiMessages, aiStudentContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
+  };
+
   const aiResult = examSourceMissing
     ? { text: JSON.stringify({ clarification: examSourceClarification }), planProposal: undefined, planDeletionProposal: undefined }
     : exactTodayRead
@@ -1612,21 +1637,26 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
               ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, selectedGeminiModelId, requestedExamQuestionCount, requestedExamTotalScore)
               : { text: JSON.stringify({ clarification: "برای تحلیل PDF پیوست‌شده در همین گفتگو، فعلاً باید Gemini را انتخاب کنی. برای استفاده از مدل‌های دیگر، فایل کتاب و بانک سؤال باید در کتابخانه متنیِ قابل بازیابی REPLIK موجود باشند." }) }
             : await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : selectedProvider === "huggingface" ? HUGGINGFACE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
-      : selectedProvider === "groq"
-      ? await generateGroqReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? env.GROQ_MODEL) as typeof GROQ_MODEL_IDS[number])
-      : selectedProvider === "openrouter"
-        ? await generateOpenRouterReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? "nvidia/nemotron-3-ultra-550b-a55b:free") as typeof OPENROUTER_MODEL_IDS[number])
-        : selectedProvider === "cloudflare"
-          ? await generateCloudflareReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? CLOUDFLARE_MODEL_IDS[0]) as typeof CLOUDFLARE_MODEL_IDS[number])
-          : selectedProvider === "huggingface"
-            ? await generateHuggingFaceReply(aiMessages, aiStudentContext, (parsed.data.modelId ?? HUGGINGFACE_MODEL_IDS[0]) as typeof HUGGINGFACE_MODEL_IDS[number])
-            : selectedProvider === "coarena"
-              ? ({ ...(await generateCoarenaReply(aiMessages, parsed.data.modelId ?? "gemini-3-8-flash", [studentProfileContext, webSearchContext].filter(Boolean).join("\n\n"))), planProposal: undefined, planDeletionProposal: undefined })
-              : await generateGeminiReply(
-              aiMessages,
-              aiStudentContext,
-              selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number],
-            );
+      : isReplikMode
+        ? await (async () => {
+            const candidates = getReplikProviderOrder(latestUserMessage);
+            let lastError: unknown;
+            for (const provider of candidates) {
+              try {
+                const result = await generateProviderReply(provider);
+                console.info("[REPLIK_ROUTER] provider succeeded", { provider });
+                return result;
+              } catch (error) {
+                lastError = error;
+                console.warn("[REPLIK_ROUTER] provider failed; trying next configured provider", {
+                  provider,
+                  reason: error instanceof Error ? error.message.slice(0, 180) : "unknown error",
+                });
+              }
+            }
+            throw lastError instanceof Error ? lastError : new AppError(503, "NO_AI_PROVIDER_AVAILABLE", "هیچ سرویس هوش مصنوعی در دسترس نیست.");
+          })()
+        : await generateProviderReply(selectedProvider);
 
   let examPaper: { filename: string; html: string } | undefined;
   let answerKeyPaper: { filename: string; html: string } | undefined;
