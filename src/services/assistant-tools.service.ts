@@ -23,7 +23,7 @@ export const webToolDeclarations = [
       type: "object",
       properties: {
         query: { type: "string", minLength: 2, maxLength: 400, description: "The focused web search query." },
-        max_results: { type: "integer", minimum: 1, maximum: 8, description: "Maximum number of results. Defaults to 6." },
+        max_results: { type: "integer", minimum: 1, maximum: 10, description: "Maximum number of results. Defaults to 6." },
       },
       required: ["query"],
       additionalProperties: false,
@@ -59,7 +59,7 @@ export async function executeAssistantTool(
   if (name === "web_search") {
     const parsed = z.object({
       query: z.string().trim().min(2).max(400),
-      max_results: z.number().int().min(1).max(8).optional().default(6),
+      max_results: z.number().int().min(1).max(10).optional().default(6),
     }).safeParse(args);
     if (!parsed.success) return { result: { ok: false, error: "پارامترهای جست‌وجوی وب معتبر نیستند." } };
     try {
