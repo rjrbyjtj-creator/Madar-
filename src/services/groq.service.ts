@@ -207,9 +207,9 @@ export async function generateGroqReply(
     SYSTEM_INSTRUCTION,
     student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
     plannerRules,
-    student.studentProfileContext ?? "",
-    student.plannerContext ?? "",
-    student.availableFilesContext ?? "",
+    student.studentProfileContext?.slice(0, 4200) ?? "",
+    student.plannerContext?.slice(0, 1600) ?? "",
+    student.availableFilesContext?.slice(0, 2400) ?? "",
     student.articleWriterContext ?? "",
     persona[student.persona ?? "buddy"],
     student.name ? "نام دانش‌آموز: " + student.name + "." : "",
@@ -217,16 +217,18 @@ export async function generateGroqReply(
 
   const chatMessages: Array<Record<string, unknown>> = [
     { role: "system", content: system },
-    ...normalized.slice(-8).map((m) => ({
+    ...normalized.slice(-4).map((m) => ({
       role: m.role === "model" ? "assistant" : "user",
-      content: m.content,
+      content: m.content.slice(-1800),
     })),
   ];
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
   const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled), !examToolMode);
+  const latestUserText = normalized[normalized.length - 1]?.content ?? "";
+  const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode);
 
   try {
     for (let round = 0; round < 5; round += 1) {
@@ -235,7 +237,7 @@ export async function generateGroqReply(
         temperature: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 0.2 : 0.6,
         // Keep ordinary chats below Groq's smaller per-minute token budgets.
         // Long-form exam generation retains its larger output allowance.
-        max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 4096 : student.articleWriterContext ? 2048 : 1024,
+        max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 3072 : student.articleWriterContext ? 1024 : 512,
         ...(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? { response_format: { type: "json_object" } } : {}),
         tools, tool_choice: "auto", parallel_tool_calls: false,
       }, student.requestDeadlineMs);
@@ -247,6 +249,7 @@ export async function generateGroqReply(
           throw new AppError(503, "GROQ_AUTH_FAILED", "کلید Groq معتبر نیست یا دسترسی API فعال نیست.");
         }
         if (response.status === 429) throw new AppError(429, "GROQ_RATE_LIMITED", "محدودیت درخواست یا اعتبار حساب Groq اجازه پاسخ‌گویی نمی‌دهد.");
+        if (response.status === 413) throw new AppError(429, "GROQ_TPM_LIMIT", "درخواست از سقف توکن حساب Groq بیشتر است. تاریخچه کوتاه‌تر شد؛ کمی بعد دوباره تلاش کن یا مدل کوچک‌تری انتخاب کن.");
         throw new AppError(response.status >= 500 ? 503 : 502, "GROQ_PROVIDER_ERROR", "سرویس Groq در حال حاضر نتوانست پاسخ بدهد.");
       }
 
@@ -301,6 +304,7 @@ export async function generateGroqReply(
     const status = statusOf(error);
     console.error("[AI] Groq request failed:", status, errorText(error));
     if (status === 504) throw new AppError(504, "GROQ_TIMEOUT", "پاسخ Groq بیش از حد طول کشید. دوباره تلاش کن.");
+    if (status === 413) throw new AppError(429, "GROQ_TPM_LIMIT", "حجم درخواست از سقف توکن حساب Groq بیشتر است؛ گفتگو را کوتاه‌تر کن یا مدل کوچک‌تری انتخاب کن.");
     throw new AppError(502, "GROQ_PROVIDER_ERROR", "ارتباط با سرویس Groq برقرار نشد. کمی بعد دوباره تلاش کن.");
   }
 }
