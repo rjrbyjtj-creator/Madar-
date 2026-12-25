@@ -16,7 +16,6 @@ import { generateGeminiReply, uploadGeminiFile, GEMINI_MODEL_IDS, type GeminiMes
 import { generateGroqReply, GROQ_MODEL_IDS } from "../services/groq.service.js";
 import { generateOpenRouterReply, OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { generateCloudflareReply, CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
-import { generateHuggingFaceReply, HUGGINGFACE_MODEL_IDS } from "../services/huggingface.service.js";
 import { generateCoarenaReply } from "../services/coarena.service.js";
 import { getTextbookPdfAttachment, retrieveTextbookContext } from "../services/textbook-knowledge.service.js";
 import { renderExamPaperHtml, renderExamAnswerKeyHtml } from "../services/exam-paper-template.service.js";
@@ -35,7 +34,7 @@ const chatSchema = z.object({
   conversationId: z.string().nullable().optional(),
   activityId: z.string().trim().min(1).max(64).optional(),
   attachmentId: z.string().optional(),
-  model: z.enum(["replik", "gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
+  model: z.enum(["replik", "gemini", "groq", "grok", "openrouter", "cloudflare", "coarena"]).optional(),
   modelId: z.string().optional(),
   // Allow longer single-turn prompts; request body size remains bounded by Express JSON parser.
   message: z.string().trim().min(1).max(12000).optional(),
@@ -398,7 +397,7 @@ function extractExamJson(raw: string): unknown {
 }
 
 
-type ExamProvider = "gemini" | "groq" | "openrouter" | "cloudflare" | "huggingface" | "coarena";
+type ExamProvider = "gemini" | "groq" | "openrouter" | "cloudflare" | "coarena";
 type ReplikProvider = Exclude<ExamProvider, "coarena">;
 
 function getReplikProviderOrder(message: string): ReplikProvider[] {
@@ -407,7 +406,6 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
     groq: [env.GROQ_API_KEY, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5, env.GROQ_API_KEY_6].some((key) => key.trim().length > 0),
     openrouter: env.OPENROUTER_API_KEY.trim().length > 0,
     cloudflare: env.CLOUDFLARE_API_TOKEN.trim().length > 0 && env.CLOUDFLARE_ACCOUNT_ID.trim().length > 0,
-    huggingface: env.HF_TOKEN.trim().length > 0,
   };
   const text = message.toLowerCase();
   const codeTask = /(?:کد|برنامه.?نویسی|دیباگ|باگ|خطای کد|typescript|javascript|python|react|api|backend|frontend|code|debug)/i.test(text);
@@ -417,14 +415,14 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
   // Cloudflare is currently the healthiest low-latency provider in production.
   // Keep the remaining providers as ordered fallbacks, not parallel duplicate calls.
   const priorities: ReplikProvider[] = mathTask
-    ? ["gemini", "cloudflare", "groq", "openrouter", "huggingface"]
+    ? ["gemini", "cloudflare", "groq", "openrouter"]
     : codeTask
-      ? ["cloudflare", "groq", "gemini", "openrouter", "huggingface"]
+      ? ["cloudflare", "groq", "gemini", "openrouter"]
       : writingTask
-        ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
+        ? ["cloudflare", "gemini", "openrouter", "groq"]
         : researchTask
-          ? ["cloudflare", "gemini", "groq", "openrouter", "huggingface"]
-          : ["cloudflare", "gemini", "groq", "openrouter", "huggingface"];
+          ? ["cloudflare", "gemini", "groq", "openrouter"]
+          : ["cloudflare", "gemini", "groq", "openrouter"];
   const available = priorities.filter((provider) => configured[provider]);
   console.info("[REPLIK_ROUTER] provider order", {
     task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
@@ -458,9 +456,6 @@ async function generateExamStageReply(
   }
   if (provider === "cloudflare") {
     return generateCloudflareReply(textMessages, context, modelId as typeof CLOUDFLARE_MODEL_IDS[number]);
-  }
-  if (provider === "huggingface") {
-    return generateHuggingFaceReply(textMessages, context, modelId as typeof HUGGINGFACE_MODEL_IDS[number]);
   }
   return generateCoarenaReply(
     textMessages,
@@ -1463,7 +1458,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const isReplikMode = parsed.data.model === "replik";
   const selectedProvider: ExamProvider = isReplikMode
     ? (parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode || Boolean(conversation.documents?.length) ? "gemini" : chooseReplikProvider(latestUserMessage))
-    : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
+    : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "coarena" ? "coarena" : "gemini";
   // Never pass a model ID belonging to another provider into Gemini.
   const requestedGeminiModelId = selectedProvider === "gemini"
     ? (parsed.data.model === "replik" ? (env.GEMINI_MODEL ?? "gemini-3.8-flash") : (parsed.data.modelId ?? env.GEMINI_MODEL ?? "gemini-3.8-flash"))
@@ -1645,9 +1640,6 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     if (provider === "cloudflare") {
       return generateCloudflareReply(aiMessages, providerContext, CLOUDFLARE_MODEL_IDS[0]);
     }
-    if (provider === "huggingface") {
-      return generateHuggingFaceReply(aiMessages, providerContext, HUGGINGFACE_MODEL_IDS[0]);
-    }
     if (provider === "coarena") {
       throw new AppError(503, "PROVIDER_NOT_AVAILABLE", "این سرویس در مسیریاب REPLIK فعال نیست.");
     }
@@ -1660,7 +1652,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
       ? { text: await buildExactTodayPlanReply(user._id, parsed.data.localDate), planProposal: undefined, planDeletionProposal: undefined }
       : examGenerationMode
         ? examSourceLibrary?.hasBookPdfs && examSourceLibrary?.hasQuestionBankPdfs
-          ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : selectedProvider === "huggingface" ? HUGGINGFACE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
+          ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
           : conversationDocuments.length || textbookPdfAttachment
             ? selectedProvider === "gemini"
               ? await generateExamInStages(providerMessages, examStudentContext, selectedProvider, selectedGeminiModelId, requestedExamQuestionCount, requestedExamTotalScore)
