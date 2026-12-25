@@ -28,7 +28,7 @@ import { formatSearchContext, searchWeb } from "../services/web-search.service.j
 
 const messageSchema = z.object({
   role: z.enum(["user", "model"]),
-  content: z.string().trim().min(1).max(2500),
+  content: z.string().trim().min(1).max(12000),
 });
 
 const chatSchema = z.object({
@@ -37,7 +37,8 @@ const chatSchema = z.object({
   attachmentId: z.string().optional(),
   model: z.enum(["replik", "gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
   modelId: z.string().optional(),
-  message: z.string().trim().min(1).max(2500).optional(),
+  // Allow longer single-turn prompts; request body size remains bounded by Express JSON parser.
+  message: z.string().trim().min(1).max(12000).optional(),
   persona: z.enum(["balanced", "friendly", "buddy", "witty"]).optional(),
   localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
