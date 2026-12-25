@@ -4,7 +4,6 @@ import { GEMINI_MODEL_IDS } from "../services/gemini.service.js";
 import { GROQ_MODEL_IDS, getGroqApiKeys } from "../services/groq.service.js";
 import { OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
-import { HUGGINGFACE_MODEL_IDS } from "../services/huggingface.service.js";
 import { COARENA_FREE_MODEL_IDS, fetchCoarenaModels } from "../services/coarena.service.js";
 
 type Quota = { label: string; limit?: number | null; remaining?: number | null; used?: number | null; reset?: string | null };
@@ -81,7 +80,6 @@ export async function getAIModelStatus(_req: Request, res: Response): Promise<vo
       return { ...result, quota };
     }}),
     inspectProvider({ id: "cloudflare", name: "Cloudflare Workers AI", configured: Boolean(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID), models: CLOUDFLARE_MODEL_IDS, check: async () => probe("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID) + "/ai/models/search?per_page=1", { Authorization: "Bearer " + env.CLOUDFLARE_API_TOKEN }) }),
-    inspectProvider({ id: "huggingface", name: "Hugging Face", configured: Boolean(env.HF_TOKEN), models: HUGGINGFACE_MODEL_IDS, check: async () => probe("https://huggingface.co/api/whoami-v2", { Authorization: "Bearer " + env.HF_TOKEN }) }),
     inspectProvider({ id: "coarena", name: "Coarena", configured: Boolean(env.COARENA_API_KEY), models: COARENA_FREE_MODEL_IDS, check: async () => probe("https://coarena.ai/api/v1/models", { Authorization: "Bearer " + env.COARENA_API_KEY }) }),
   ]);
   res.setHeader("Cache-Control", "no-store");
