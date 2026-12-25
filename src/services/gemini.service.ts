@@ -191,12 +191,13 @@ async function callModel(
   allowPlannerTools = false,
   allowOrbitActionTools = false,
   onActivity?: (step: AIActivityStep) => void,
+  allowWebTools = true,
 ): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   const ai = createAI(timeoutMs, apiKey);
   const functionDeclarations = [
     ...getAssistantToolDeclarations(
       Boolean(studentId && allowPlannerTools),
-      !systemInstruction.includes("حالت طراحی آزمون تشریحی فعال است"),
+      !systemInstruction.includes("حالت طراحی آزمون تشریحی فعال است") && allowWebTools,
     ),
     ...(allowOrbitActionTools ? [orbitActionToolDeclaration] : []),
   ];
@@ -294,6 +295,7 @@ export async function generateGeminiReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    webToolsEnabled?: boolean;
     onActivity?: (step: AIActivityStep) => void;
     orbitActionMode?: boolean;
     orbitAppMode?: boolean;
@@ -462,6 +464,7 @@ export async function generateGeminiReply(
         student.plannerToolsEnabled,
         student.orbitActionMode,
         student.onActivity,
+        student.webToolsEnabled !== false,
       );
       lastFinishReason = finishReason;
 
