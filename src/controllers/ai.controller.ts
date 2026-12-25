@@ -1639,13 +1639,6 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     if (provider === "coarena") {
       throw new AppError(503, "PROVIDER_NOT_AVAILABLE", "این سرویس در مسیریاب REPLIK فعال نیست.");
     }
-    const providerBudgetMs = 12_000;
-    const providerContext = {
-      ...aiStudentContext,
-      requestDeadlineMs: aiStudentContext.requestDeadlineMs
-        ? Math.min(aiStudentContext.requestDeadlineMs, Date.now() + providerBudgetMs)
-        : Date.now() + providerBudgetMs,
-    };
     return generateGeminiReply(aiMessages, providerContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
   };
 
