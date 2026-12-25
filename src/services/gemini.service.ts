@@ -3,7 +3,8 @@ import { env } from "../config/env.js";
 import { getConfiguredGeminiApiKeys } from "../utils/gemini-keys.js";
 import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
-import { executePlannerTool, plannerToolDeclarations, type PlannerProposal, type PlannerDeletionProposal } from "./planner-tools.service.js";
+import { executeAssistantTool, getAssistantToolDeclarations, ASSISTANT_TOOL_INSTRUCTION } from "./assistant-tools.service.js";
+import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
 import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 import { orbitActionToolDeclaration, parseOrbitActionProposal, type OrbitActionProposal } from "./orbit-action-proposal.service.js";
 
@@ -193,7 +194,7 @@ async function callModel(
 ): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   const ai = createAI(timeoutMs, apiKey);
   const functionDeclarations = [
-    ...(studentId && allowPlannerTools ? [...plannerToolDeclarations] : []),
+    ...getAssistantToolDeclarations(Boolean(studentId && allowPlannerTools)),
     ...(allowOrbitActionTools ? [orbitActionToolDeclaration] : []),
   ];
   const tools = functionDeclarations.length ? [{ functionDeclarations }] : undefined;
@@ -211,7 +212,7 @@ async function callModel(
   let orbitActionProposal: OrbitActionProposal | undefined;
 
   // Execute bounded tool rounds. ORBIT tools only create a typed proposal; they never control the desktop.
-  for (let round = 0; round < 3 && (studentId || allowOrbitActionTools); round += 1) {
+  for (let round = 0; round < 3; round += 1) {
     const candidate = response.candidates?.[0];
     const modelContent = candidate?.content;
     const calls = response.functionCalls ?? [];
@@ -232,12 +233,13 @@ async function callModel(
         }
         continue;
       }
-      if (!studentId) {
-        functionResponses.push({ functionResponse: { name, response: { ok: false, error: "این ابزار برای این نشست در دسترس نیست." } } });
-        continue;
-      }
       onActivity?.(plannerToolActivity(name));
-      const executed = await executePlannerTool(name, args, studentId);
+      const executed = await executeAssistantTool(
+        name,
+        args,
+        studentId,
+        Boolean(studentId && allowPlannerTools),
+      );
       if (executed.proposal) proposal = executed.proposal;
       if (executed.deletionProposal) deletionProposal = executed.deletionProposal;
       functionResponses.push({
@@ -336,6 +338,7 @@ export async function generateGeminiReply(
 
   const systemInstruction = [
     SYSTEM_INSTRUCTION,
+    ASSISTANT_TOOL_INSTRUCTION,
     student.userId && student.plannerToolsEnabled ? [
       "ابزارهای واقعی برنامه‌ریزی در اختیار توست؛ از get_my_plans برای خواندن برنامه‌های ذخیره‌شده همین دانش‌آموز استفاده کن و برای بررسی برنامه، هرگز از دانش‌آموز نخواه برنامه را دوباره کپی کند مگر ابزار با خطا روبه‌رو شود. اگر بازه مشخص نیست، از ۱۴ روز قبل تا ۳۰ روز بعد از امروز را بخوان.",
       "برای ساخت برنامه از propose_plan استفاده کن؛ این ابزار فقط پیش‌نویس تولید می‌کند. ثبت نهایی فقط بعد از تأیید صریح دانش‌آموز در رابط چت انجام می‌شود.",
