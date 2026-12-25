@@ -35,7 +35,7 @@ const chatSchema = z.object({
   conversationId: z.string().nullable().optional(),
   activityId: z.string().uuid().optional(),
   attachmentId: z.string().optional(),
-  model: z.enum(["gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
+  model: z.enum(["replik", "gemini", "groq", "grok", "openrouter", "cloudflare", "huggingface", "coarena"]).optional(),
   modelId: z.string().optional(),
   message: z.string().trim().min(1).max(2500).optional(),
   persona: z.enum(["balanced", "friendly", "buddy", "witty"]).optional(),
@@ -398,6 +398,38 @@ function extractExamJson(raw: string): unknown {
 
 
 type ExamProvider = "gemini" | "groq" | "openrouter" | "cloudflare" | "huggingface" | "coarena";
+type ReplikProvider = Exclude<ExamProvider, "coarena">;
+
+function chooseReplikProvider(message: string): ReplikProvider {
+  const configured: Record<ReplikProvider, boolean> = {
+    gemini: [env.GEMINI_API_KEY, env.GEMINI_API_KEY_2, env.GEMINI_API_KEY_3, env.GEMINI_API_KEY_4, env.GEMINI_API_KEY_5, env.GEMINI_API_KEY_6].some((key) => key.trim().length > 0),
+    groq: [env.GROQ_API_KEY, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5, env.GROQ_API_KEY_6].some((key) => key.trim().length > 0),
+    openrouter: env.OPENROUTER_API_KEY.trim().length > 0,
+    cloudflare: env.CLOUDFLARE_API_TOKEN.trim().length > 0 && env.CLOUDFLARE_ACCOUNT_ID.trim().length > 0,
+    huggingface: env.HF_TOKEN.trim().length > 0,
+  };
+  const text = message.toLowerCase();
+  const codeTask = /(?:کد|برنامه.?نویسی|دیباگ|باگ|خطای کد|typescript|javascript|python|react|api|backend|frontend|code|debug)/i.test(text);
+  const mathTask = /(?:ریاضی|معادله|محاسبه|فیزیک|شیمی|اثبات|فرمول|مسئله|math|equation|calculate|physics)/i.test(text);
+  const writingTask = /(?:بازنویسی|ویرایش متن|مقاله|نامه|ایمیل|سناریو|داستان|تولید محتوا|write|rewrite|draft|essay)/i.test(text);
+  const researchTask = /(?:سرچ|جست.?وجو|جستجو|بگرد|اینترنت|وب|سایت|منبع|اخبار|خبر|جدیدترین|آخرین|search|browse|latest|research)/i.test(text);
+  const priorities: ReplikProvider[] = codeTask
+    ? ["groq", "openrouter", "cloudflare", "gemini", "huggingface"]
+    : mathTask
+      ? ["gemini", "openrouter", "groq", "huggingface", "cloudflare"]
+      : writingTask
+        ? ["openrouter", "gemini", "cloudflare", "groq", "huggingface"]
+        : researchTask
+          ? ["gemini", "openrouter", "huggingface", "groq", "cloudflare"]
+          : ["gemini", "openrouter", "groq", "cloudflare", "huggingface"];
+  const selected = priorities.find((provider) => configured[provider]);
+  if (selected) {
+    console.info("[REPLIK_ROUTER] provider selected", { provider: selected, task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general" });
+    return selected;
+  }
+  console.error("[REPLIK_ROUTER] no provider credentials configured");
+  return "gemini";
+}
 
 async function generateExamStageReply(
   messages: GeminiMessage[],
@@ -1408,10 +1440,10 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
 
   const exactTodayRead = user.role === "student" &&
     isExactTodayPlanReadRequest(latestUserMessage);
-  const selectedProvider = parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
+  const selectedProvider: ExamProvider = parsed.data.model === "replik" ? chooseReplikProvider(latestUserMessage) : parsed.data.model === "groq" || parsed.data.model === "grok" ? "groq" : parsed.data.model === "openrouter" ? "openrouter" : parsed.data.model === "cloudflare" ? "cloudflare" : parsed.data.model === "huggingface" ? "huggingface" : parsed.data.model === "coarena" ? "coarena" : "gemini";
   // Never pass a model ID belonging to another provider into Gemini.
   const requestedGeminiModelId = selectedProvider === "gemini"
-    ? (parsed.data.modelId ?? env.GEMINI_MODEL ?? "gemini-3.8-flash")
+    ? (parsed.data.model === "replik" ? (env.GEMINI_MODEL ?? "gemini-3.8-flash") : (parsed.data.modelId ?? env.GEMINI_MODEL ?? "gemini-3.8-flash"))
     : (env.GEMINI_MODEL ?? "gemini-3.8-flash");
   // Map the retired client-side selection to the current default during rollout.
   const selectedGeminiModelId = requestedGeminiModelId === "gemini-3.6-flash"
