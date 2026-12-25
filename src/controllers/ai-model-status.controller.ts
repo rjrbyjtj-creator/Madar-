@@ -2,7 +2,6 @@ import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { GEMINI_MODEL_IDS } from "../services/gemini.service.js";
 import { GROQ_MODEL_IDS, getGroqApiKeys } from "../services/groq.service.js";
-import { OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
 import { COARENA_FREE_MODEL_IDS, fetchCoarenaModels } from "../services/coarena.service.js";
 
@@ -70,7 +69,6 @@ export async function getAIModelStatus(_req: Request, res: Response): Promise<vo
       if (!lastResult) throw new Error("No Groq keys configured");
       return { ...lastResult, quota: quotaHeaders(lastResult.response.headers), message: "هیچ‌یک از کلیدهای Groq در بررسی اتصال پاسخ موفق ندادند." };
     }}),
-    inspectProvider({ id: "openrouter", name: "OpenRouter", configured: Boolean(env.OPENROUTER_API_KEY), models: OPENROUTER_MODEL_IDS, check: async () => {
       const result = await probe("https://openrouter.ai/api/v1/key", { Authorization: "Bearer " + env.OPENROUTER_API_KEY });
       const data = result.body?.data ?? result.body ?? {};
       const limit = numeric(data.limit);
