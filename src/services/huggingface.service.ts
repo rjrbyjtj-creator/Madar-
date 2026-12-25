@@ -119,9 +119,9 @@ export async function generateHuggingFaceReply(
     SYSTEM_INSTRUCTION,
     student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
     plannerRules,
-    student.studentProfileContext ?? "",
-    student.plannerContext ?? "",
-    student.availableFilesContext ?? "",
+    student.studentProfileContext?.slice(0, 4200) ?? "",
+    student.plannerContext?.slice(0, 1600) ?? "",
+    student.availableFilesContext?.slice(0, 2400) ?? "",
     student.articleWriterContext ?? "",
     persona[student.persona ?? "buddy"],
     student.name ? "نام دانش‌آموز: " + student.name + "." : "",
@@ -129,16 +129,18 @@ export async function generateHuggingFaceReply(
 
   const chatMessages: Array<Record<string, unknown>> = [
     { role: "system", content: system },
-    ...normalized.slice(-8).map((m) => ({
+    ...normalized.slice(-6).map((m) => ({
       role: m.role === "model" ? "assistant" : "user",
-      content: m.content,
+      content: m.content.slice(-2000),
     })),
   ];
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
   const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled), !examToolMode);
+  const latestUserText = normalized[normalized.length - 1]?.content ?? "";
+  const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode);
 
   try {
     for (let round = 0; round < 5; round += 1) {
