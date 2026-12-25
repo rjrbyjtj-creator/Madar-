@@ -85,6 +85,7 @@ export async function generateOpenRouterReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    webToolsEnabled?: boolean;
     onActivity?: (step: AIActivityStep) => void;
   },
   modelId: typeof OPENROUTER_MODEL_IDS[number],
@@ -136,7 +137,7 @@ export async function generateOpenRouterReply(
   const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
   const latestUserText = normalized[normalized.length - 1]?.content ?? "";
   const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode);
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode && student.webToolsEnabled !== false);
 
   try {
     for (let round = 0; round < 5; round += 1) {
