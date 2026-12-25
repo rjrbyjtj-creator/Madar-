@@ -26,7 +26,7 @@ import { formatSearchContext, searchWeb } from "../services/web-search.service.j
 
 const messageSchema = z.object({
   role: z.enum(["user", "model"]),
-  content: z.string().trim().min(1).max(12000),
+  content: z.string().trim().min(1).max(50000),
 });
 
 const chatSchema = z.object({
@@ -36,7 +36,7 @@ const chatSchema = z.object({
   model: z.enum(["replik", "gemini", "groq", "grok", "cloudflare", "coarena"]).optional(),
   modelId: z.string().optional(),
   // Allow longer single-turn prompts; request body size remains bounded by Express JSON parser.
-  message: z.string().trim().min(1).max(12000).optional(),
+  message: z.string().trim().min(1).max(50000).optional(),
   persona: z.enum(["balanced", "friendly", "buddy", "witty"]).optional(),
   localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
@@ -1253,13 +1253,21 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     const messageIssue = parsed.error.issues.some((issue) =>
       issue.path[0] === "message" || issue.path[0] === "messages"
     );
-    throw new AppError(
-      400,
-      "INVALID_CHAT_REQUEST",
-      messageIssue
-        ? "متن پیام باید بین ۱ تا ۲۵۰۰ نویسه باشد."
-        : "ساختار درخواست چت معتبر نیست. لطفاً صفحه را تازه‌سازی کنید و دوباره پیام بفرستید.",
+    const messageLengthIssue = parsed.error.issues.find((issue) =>
+      issue.code === "too_big" &&
+      (issue.path[0] === "message" || (issue.path[0] === "messages" && issue.path[2] === "content"))
     );
+    const historyLengthIssue = parsed.error.issues.some((issue) =>
+      issue.path[0] === "messages" && issue.path.length === 1 && issue.code === "too_big"
+    );
+    const validationMessage = messageLengthIssue
+      ? "متن پیام حداکثر ۵۰۰۰۰ نویسه می‌تواند باشد."
+      : historyLengthIssue
+        ? "تعداد پیام‌های ارسالی در تاریخچه گفتگو بیش از حد مجاز است."
+        : messageIssue
+          ? "ساختار پیام نامعتبر است؛ متن پیام نباید خالی باشد."
+          : "ساختار درخواست چت معتبر نیست. لطفاً صفحه را تازه‌سازی کنید و دوباره پیام بفرستید.";
+    throw new AppError(400, "INVALID_CHAT_REQUEST", validationMessage);
   }
 
   const user = res.locals.user as AuthUser;
