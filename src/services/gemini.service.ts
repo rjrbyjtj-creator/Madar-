@@ -194,7 +194,10 @@ async function callModel(
 ): Promise<{ text: string; finishReason?: string; blocked?: boolean; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal; orbitActionProposal?: OrbitActionProposal }> {
   const ai = createAI(timeoutMs, apiKey);
   const functionDeclarations = [
-    ...getAssistantToolDeclarations(Boolean(studentId && allowPlannerTools)),
+    ...getAssistantToolDeclarations(
+      Boolean(studentId && allowPlannerTools),
+      !systemInstruction.includes("حالت طراحی آزمون تشریحی فعال است"),
+    ),
     ...(allowOrbitActionTools ? [orbitActionToolDeclaration] : []),
   ];
   const tools = functionDeclarations.length ? [{ functionDeclarations }] : undefined;
@@ -338,7 +341,7 @@ export async function generateGeminiReply(
 
   const systemInstruction = [
     SYSTEM_INSTRUCTION,
-    ASSISTANT_TOOL_INSTRUCTION,
+    student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
     student.userId && student.plannerToolsEnabled ? [
       "ابزارهای واقعی برنامه‌ریزی در اختیار توست؛ از get_my_plans برای خواندن برنامه‌های ذخیره‌شده همین دانش‌آموز استفاده کن و برای بررسی برنامه، هرگز از دانش‌آموز نخواه برنامه را دوباره کپی کند مگر ابزار با خطا روبه‌رو شود. اگر بازه مشخص نیست، از ۱۴ روز قبل تا ۳۰ روز بعد از امروز را بخوان.",
       "برای ساخت برنامه از propose_plan استفاده کن؛ این ابزار فقط پیش‌نویس تولید می‌کند. ثبت نهایی فقط بعد از تأیید صریح دانش‌آموز در رابط چت انجام می‌شود.",
