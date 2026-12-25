@@ -37,7 +37,7 @@ function safeResultUrl(raw: string): string | null {
   }
 }
 
-async function searchOpenSerp(query: string, limit: number): Promise<WebSearchResult[]> {
+async function searchOpenSerp(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
   if (!env.OPENSERP_BASE_URL) return [];
 
   const controller = new AbortController();
@@ -48,7 +48,7 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
     endpoint.searchParams.set("format", "json");
     const response = await fetch(endpoint, {
       headers: { "Accept": "application/json" },
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
+      signal: AbortSignal.any([controller.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(timeoutMs)]),
     });
     if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
     const payload = await response.json() as {
@@ -77,8 +77,8 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
     // waiting up to 7 seconds for each blocked engine sequentially.
     try {
       const first = await Promise.any([
-        searchEngine("baidu", 4_000),
-        searchEngine("google", 4_000),
+        searchEngine("baidu", 3_000),
+        searchEngine("google", 3_000),
       ]);
       controller.abort();
       console.info(`[WEB_SEARCH] OpenSERP ${first.engine} returned ${first.results.length} results.`);
@@ -97,7 +97,7 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
           endpoint.searchParams.set("format", "json");
           const response = await fetch(endpoint, {
             headers: { "Accept": "application/json" },
-            signal: AbortSignal.any([fallbackController.signal, AbortSignal.timeout(2_500)]),
+            signal: AbortSignal.any([fallbackController.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(2_000)]),
           });
           if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
           const payload = await response.json() as {
@@ -132,51 +132,71 @@ async function searchOpenSerp(query: string, limit: number): Promise<WebSearchRe
   }
 }
 
-export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
-  const q = query.trim().slice(0, 400);
-  if (!q) throw new Error("A non-empty search query is required.");
-  const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
-
-  if (env.OPENSERP_BASE_URL) {
-    try {
-      const results = await searchOpenSerp(q, limit);
-      console.info(`[WEB_SEARCH] OpenSERP returned ${results.length} results.`);
-      return results;
-    } catch (error) {
-      console.warn("[WEB_SEARCH] OpenSERP unavailable; falling back to DuckDuckGo:", error instanceof Error ? error.message.slice(0, 200) : "unknown error");
-    }
-  }
-
+async function searchDuckDuckGo(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
   const endpoint = new URL("https://html.duckduckgo.com/html/");
-  endpoint.searchParams.set("q", q);
+  endpoint.searchParams.set("q", query);
   const response = await fetch(endpoint, {
     headers: {
       "Accept": "text/html",
       "User-Agent": "Mozilla/5.0 (compatible; REPLIKSearch/1.0; +https://rjrbyjtj-creator.github.io/Madar-F/)",
     },
-    signal: AbortSignal.timeout(6_000),
+    signal: AbortSignal.any([
+      ...(parentSignal ? [parentSignal] : []),
+      AbortSignal.timeout(5_000),
+    ]),
   });
-  if (!response.ok) throw new Error(`Search provider returned HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`DuckDuckGo returned HTTP ${response.status}.`);
   const html = (await response.text()).slice(0, 2_500_000);
   const results: WebSearchResult[] = [];
-  const anchorPattern = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorPattern = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi;
   let match: RegExpExecArray | null;
   while ((match = anchorPattern.exec(html)) !== null) {
     const url = safeResultUrl(decodeHtml(match[1]));
     if (!url || results.some((item) => item.url === url)) continue;
     const afterAnchor = html.slice(anchorPattern.lastIndex, anchorPattern.lastIndex + 3000);
-    const snippetMatch = afterAnchor.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td)>/i);
-    const snippet = cleanText(snippetMatch?.[1] ?? "", 700);
+    const snippetMatch = afterAnchor.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:a|td)>/i);
     results.push({
       title: cleanText(match[2], 220) || url,
       url,
-      snippet,
+      snippet: cleanText(snippetMatch?.[1] ?? "", 700),
       source: new URL(url).hostname,
     });
     if (results.length >= limit) break;
   }
-  if (!results.length) throw new Error("The search provider returned no parseable results. Try a more specific query.");
+  if (!results.length) throw new Error("DuckDuckGo returned no parseable results.");
   return results;
+}
+
+export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
+  const q = query.trim().slice(0, 400);
+  if (!q) throw new Error("A non-empty search query is required.");
+  const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
+  const controller = new AbortController();
+  const candidates: Array<Promise<{ source: string; results: WebSearchResult[] }>> = [];
+
+  if (env.OPENSERP_BASE_URL) {
+    candidates.push(
+      searchOpenSerp(q, limit, controller.signal).then((results) => ({ source: "OpenSERP", results })),
+    );
+  }
+  candidates.push(
+    searchDuckDuckGo(q, limit, controller.signal).then((results) => ({ source: "DuckDuckGo", results })),
+  );
+
+  try {
+    // Race independent search backends. The first usable result wins; abort the
+    // slower backend so it cannot consume sockets or delay the model response.
+    const winner = await Promise.any(candidates);
+    controller.abort();
+    console.info(`[WEB_SEARCH] ${winner.source} returned ${winner.results.length} results.`);
+    return winner.results;
+  } catch (error) {
+    controller.abort();
+    const reasons = error instanceof AggregateError
+      ? error.errors.map((item) => item instanceof Error ? item.message : "unknown error").slice(0, 3).join("; ")
+      : error instanceof Error ? error.message : "unknown error";
+    throw new Error("All web search backends failed: " + reasons);
+  }
 }
 
 function isPublicAddress(address: string): boolean {
