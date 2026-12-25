@@ -46,9 +46,9 @@ export const webToolDeclarations = [
   },
 ] as const;
 
-export function getAssistantToolDeclarations(includePlannerTools: boolean, includeWebTools = true) {
+export function getAssistantToolDeclarations(includePlannerTools: boolean, includeWebTools = true, includeWebSearchTool = true) {
   return [
-    ...(includeWebTools ? [...webToolDeclarations] : []),
+    ...(includeWebTools ? webToolDeclarations.filter((tool) => includeWebSearchTool || tool.name !== "web_search") : []),
     ...(includePlannerTools ? [...plannerToolDeclarations] : []),
   ];
 }
