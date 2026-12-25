@@ -6,7 +6,6 @@ import { AppError } from "../utils/errors.js";
 import { env } from "../config/env.js";
 import { generateGeminiReply, GEMINI_MODEL_IDS } from "../services/gemini.service.js";
 import { generateGroqReply, GROQ_MODEL_IDS } from "../services/groq.service.js";
-import { generateOpenRouterReply, OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { generateCloudflareReply, CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
 
 const articleInput = z.object({
@@ -50,7 +49,7 @@ function publicArticle(article: Record<string, unknown>) {
 
 const articleDraftRequest = z.object({
   topic: z.string().trim().min(4).max(500),
-  provider: z.enum(["gemini", "groq", "openrouter", "cloudflare"]).default("gemini"),
+  provider: z.enum(["gemini", "groq", "cloudflare"]).default("gemini"),
 });
 const articleDraftOutput = z.object({
   title: z.string().trim().min(3).max(180),
@@ -78,8 +77,6 @@ export async function generateArticleDraft(req: Request, res: Response): Promise
   const context = { role: "admin", persona: "balanced" as const, articleWriterContext };
   const result = provider === "groq"
     ? await generateGroqReply(messages, context, env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number])
-    : provider === "openrouter"
-      ? await generateOpenRouterReply(messages, context, OPENROUTER_MODEL_IDS[0])
       : provider === "cloudflare"
         ? await generateCloudflareReply(messages, context, CLOUDFLARE_MODEL_IDS[0])
           : await generateGeminiReply(messages, context, (env.GEMINI_MODEL ?? GEMINI_MODEL_IDS[0]) as typeof GEMINI_MODEL_IDS[number]);
