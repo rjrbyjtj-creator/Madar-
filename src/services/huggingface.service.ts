@@ -7,6 +7,7 @@ import {
   type PlannerProposal,
   type PlannerDeletionProposal,
 } from "./planner-tools.service.js";
+import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const HUGGINGFACE_MODEL_IDS = [
   "meta-llama/Llama-3.3-70B-Instruct",
@@ -84,6 +85,7 @@ export async function generateHuggingFaceReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    onActivity?: (step: AIActivityStep) => void;
   },
   modelId: typeof HUGGINGFACE_MODEL_IDS[number],
 ): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
@@ -197,6 +199,7 @@ export async function generateHuggingFaceReply(
         let args: unknown = {};
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
+        student.onActivity?.(plannerToolActivity(call.function.name));
         const executed = student.userId
           ? await executePlannerTool(call.function.name, args, student.userId)
           : { result: { ok: false, error: "ابزار برنامه‌ریزی در دسترس نیست." } };
