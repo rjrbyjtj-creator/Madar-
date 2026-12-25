@@ -413,15 +413,17 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
   const mathTask = /(?:ریاضی|معادله|محاسبه|فیزیک|شیمی|اثبات|فرمول|مسئله|math|equation|calculate|physics)/i.test(text);
   const writingTask = /(?:بازنویسی|ویرایش متن|مقاله|نامه|ایمیل|سناریو|داستان|تولید محتوا|write|rewrite|draft|essay)/i.test(text);
   const researchTask = /(?:سرچ|جست.?وجو|جستجو|بگرد|اینترنت|وب|سایت|منبع|اخبار|خبر|جدیدترین|آخرین|search|browse|latest|research)/i.test(text);
+  // Cloudflare is currently the healthiest low-latency provider in production.
+  // Keep the remaining providers as ordered fallbacks, not parallel duplicate calls.
   const priorities: ReplikProvider[] = codeTask
-    ? ["groq", "openrouter", "cloudflare", "gemini", "huggingface"]
+    ? ["cloudflare", "groq", "gemini", "openrouter", "huggingface"]
     : mathTask
-      ? ["gemini", "openrouter", "groq", "huggingface", "cloudflare"]
+      ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
       : writingTask
-        ? ["openrouter", "gemini", "cloudflare", "groq", "huggingface"]
+        ? ["cloudflare", "openrouter", "gemini", "groq", "huggingface"]
         : researchTask
-          ? ["gemini", "openrouter", "huggingface", "groq", "cloudflare"]
-          : ["gemini", "openrouter", "groq", "cloudflare", "huggingface"];
+          ? ["cloudflare", "gemini", "openrouter", "groq", "huggingface"]
+          : ["cloudflare", "gemini", "openrouter", "groq", "huggingface"];
   const available = priorities.filter((provider) => configured[provider]);
   console.info("[REPLIK_ROUTER] provider order", {
     task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
@@ -1550,6 +1552,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     availableFilesContext,
     userId: user.role === "student" ? user._id : undefined,
     plannerToolsEnabled: plannerRelevant,
+    // Bound the entire provider/fallback chain for ordinary chat so a dead provider
+    // cannot hold the request for 45s per attempt. Exam jobs keep their own deadline.
+    requestDeadlineMs: examGenerationMode ? undefined : Date.now() + 28_000,
     onActivity: activityId ? reportAIActivity : undefined,
     // The model can propose app/navigation actions with app permission, or
     // visual pointer actions only when the user shared a screen frame.
