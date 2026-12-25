@@ -150,8 +150,8 @@ async function requestGroqWithFallback(
   if (lastResponse) return lastResponse;
   throw new AppError(502, "GROQ_PROVIDER_ERROR", "تمام تلاش‌ها برای اتصال به حساب‌های Groq ناموفق بود.");
 }
-function toolDefinitions(includePlannerTools: boolean, includeWebTools = true) {
-  return getAssistantToolDeclarations(includePlannerTools, includeWebTools).map((tool) => ({
+function toolDefinitions(includePlannerTools: boolean, includeWebTools = true, includeWebSearchTool = true) {
+  return getAssistantToolDeclarations(includePlannerTools, includeWebTools, includeWebSearchTool).map((tool) => ({
     type: "function" as const,
     function: {
       name: tool.name,
@@ -175,7 +175,7 @@ export async function generateGroqReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
-    webToolsEnabled?: boolean;
+    webSearchToolEnabled?: boolean;
     onActivity?: (step: AIActivityStep) => void;
   },
   modelId: typeof GROQ_MODEL_IDS[number] = env.GROQ_MODEL as typeof GROQ_MODEL_IDS[number],
@@ -229,7 +229,7 @@ export async function generateGroqReply(
   const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
   const latestUserText = normalized[normalized.length - 1]?.content ?? "";
   const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode && student.webToolsEnabled !== false);
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode, student.webSearchToolEnabled !== false);
 
   try {
     for (let round = 0; round < 5; round += 1) {
