@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { env } from "../config/env.js";
 
 export type WebSearchResult = {
   title: string;
@@ -36,10 +37,53 @@ function safeResultUrl(raw: string): string | null {
   }
 }
 
+async function searchOpenSerp(query: string, limit: number): Promise<WebSearchResult[]> {
+  if (!env.OPENSERP_BASE_URL) return [];
+  const endpoint = new URL("/google/search", env.OPENSERP_BASE_URL);
+  endpoint.searchParams.set("text", query);
+  endpoint.searchParams.set("limit", String(limit));
+  endpoint.searchParams.set("format", "json");
+  const response = await fetch(endpoint, {
+    headers: { "Accept": "application/json" },
+    signal: AbortSignal.timeout(18_000),
+  });
+  if (!response.ok) throw new Error(`OpenSERP returned HTTP ${response.status}.`);
+  const payload = await response.json() as {
+    results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+  };
+  const rows = Array.isArray(payload.results) ? payload.results : [];
+  const results: WebSearchResult[] = [];
+  for (const row of rows) {
+    if (row.type && row.type !== "organic") continue;
+    const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+    if (!url || results.some((item) => item.url === url)) continue;
+    results.push({
+      title: cleanText(row.title ?? "", 220) || url,
+      url,
+      snippet: cleanText(row.snippet ?? "", 700),
+      source: row.engine || new URL(url).hostname,
+    });
+    if (results.length >= limit) break;
+  }
+  if (!results.length) throw new Error("OpenSERP returned no usable organic results.");
+  return results;
+}
+
 export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
   const q = query.trim().slice(0, 400);
   if (!q) throw new Error("A non-empty search query is required.");
   const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
+
+  if (env.OPENSERP_BASE_URL) {
+    try {
+      const results = await searchOpenSerp(q, limit);
+      console.info(`[WEB_SEARCH] OpenSERP returned ${results.length} results.`);
+      return results;
+    } catch (error) {
+      console.warn("[WEB_SEARCH] OpenSERP unavailable; falling back to DuckDuckGo:", error instanceof Error ? error.message.slice(0, 200) : "unknown error");
+    }
+  }
+
   const endpoint = new URL("https://html.duckduckgo.com/html/");
   endpoint.searchParams.set("q", q);
   const response = await fetch(endpoint, {
