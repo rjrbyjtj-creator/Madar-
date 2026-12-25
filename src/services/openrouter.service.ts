@@ -113,7 +113,7 @@ export async function generateOpenRouterReply(
 
   const system = [
     SYSTEM_INSTRUCTION,
-    ASSISTANT_TOOL_INSTRUCTION,
+    student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
     plannerRules,
     student.studentProfileContext ?? "",
     student.plannerContext ?? "",
