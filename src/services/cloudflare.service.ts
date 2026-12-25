@@ -7,6 +7,7 @@ import {
   type PlannerProposal,
   type PlannerDeletionProposal,
 } from "./planner-tools.service.js";
+import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const CLOUDFLARE_MODEL_IDS = [
   "@cf/zai-org/glm-4.7-flash",
@@ -83,6 +84,7 @@ export async function generateCloudflareReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    onActivity?: (step: AIActivityStep) => void;
   },
   modelId: typeof CLOUDFLARE_MODEL_IDS[number],
 ): Promise<{ text: string; planProposal?: PlannerProposal; planDeletionProposal?: PlannerDeletionProposal }> {
@@ -192,6 +194,7 @@ export async function generateCloudflareReply(
         let args: unknown = {};
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
+        student.onActivity?.(plannerToolActivity(call.function.name));
         const executed = student.userId
           ? await executePlannerTool(call.function.name, args, student.userId)
           : { result: { ok: false, error: "ابزار برنامه‌ریزی در دسترس نیست." } };
