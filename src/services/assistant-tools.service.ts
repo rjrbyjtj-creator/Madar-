@@ -89,7 +89,7 @@ export async function executeAssistantTool(
     }
   }
 
-  const plannerNames = new Set(plannerToolDeclarations.map((tool) => tool.name));
+  const plannerNames = new Set<string>(plannerToolDeclarations.map((tool) => tool.name));
   if (plannerNames.has(name)) {
     if (!allowPlannerTools || !userId) return { result: { ok: false, error: "ابزار برنامه‌ریزی برای این نشست فعال نیست." } };
     return executePlannerTool(name, args, userId);
