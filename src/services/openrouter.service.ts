@@ -2,11 +2,11 @@ import mongoose from "mongoose";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 import {
-  executePlannerTool,
-  plannerToolDeclarations,
-  type PlannerProposal,
-  type PlannerDeletionProposal,
-} from "./planner-tools.service.js";
+  executeAssistantTool,
+  getAssistantToolDeclarations,
+  ASSISTANT_TOOL_INSTRUCTION,
+} from "./assistant-tools.service.js";
+import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
 import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const OPENROUTER_MODEL_IDS = [
@@ -60,8 +60,8 @@ function errorText(error: unknown): string {
     .slice(0, 500);
 }
 
-function toolDefinitions() {
-  return plannerToolDeclarations.map((tool) => ({
+function toolDefinitions(includePlannerTools: boolean) {
+  return getAssistantToolDeclarations(includePlannerTools).map((tool) => ({
     type: "function" as const,
     function: {
       name: tool.name,
@@ -113,6 +113,7 @@ export async function generateOpenRouterReply(
 
   const system = [
     SYSTEM_INSTRUCTION,
+    ASSISTANT_TOOL_INSTRUCTION,
     plannerRules,
     student.studentProfileContext ?? "",
     student.plannerContext ?? "",
@@ -132,7 +133,7 @@ export async function generateOpenRouterReply(
 
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
-  const tools = student.userId && student.plannerToolsEnabled ? toolDefinitions() : undefined;
+  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled));
 
   try {
     for (let round = 0; round < 5; round += 1) {
@@ -151,7 +152,7 @@ export async function generateOpenRouterReply(
           messages: chatMessages,
           temperature: 0.6,
           max_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 8192 : student.articleWriterContext ? 4096 : 2048,
-          ...(tools ? { tools, tool_choice: "auto", parallel_tool_calls: false } : {}),
+          tools, tool_choice: "auto", parallel_tool_calls: false,
         }),
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -196,9 +197,12 @@ export async function generateOpenRouterReply(
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
         student.onActivity?.(plannerToolActivity(call.function.name));
-        const executed = student.userId
-          ? await executePlannerTool(call.function.name, args, student.userId)
-          : { result: { ok: false, error: "ابزار برنامه‌ریزی در دسترس نیست." } };
+        const executed = await executeAssistantTool(
+          call.function.name,
+          args,
+          student.userId,
+          Boolean(student.userId && student.plannerToolsEnabled),
+        );
         if (executed.proposal) proposal = executed.proposal;
         if (executed.deletionProposal) deletionProposal = executed.deletionProposal;
         chatMessages.push({
