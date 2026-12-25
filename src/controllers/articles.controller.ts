@@ -8,7 +8,6 @@ import { generateGeminiReply, GEMINI_MODEL_IDS } from "../services/gemini.servic
 import { generateGroqReply, GROQ_MODEL_IDS } from "../services/groq.service.js";
 import { generateOpenRouterReply, OPENROUTER_MODEL_IDS } from "../services/openrouter.service.js";
 import { generateCloudflareReply, CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
-import { generateHuggingFaceReply, HUGGINGFACE_MODEL_IDS } from "../services/huggingface.service.js";
 
 const articleInput = z.object({
   slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/),
@@ -51,7 +50,7 @@ function publicArticle(article: Record<string, unknown>) {
 
 const articleDraftRequest = z.object({
   topic: z.string().trim().min(4).max(500),
-  provider: z.enum(["gemini", "groq", "openrouter", "cloudflare", "huggingface"]).default("gemini"),
+  provider: z.enum(["gemini", "groq", "openrouter", "cloudflare"]).default("gemini"),
 });
 const articleDraftOutput = z.object({
   title: z.string().trim().min(3).max(180),
@@ -83,8 +82,6 @@ export async function generateArticleDraft(req: Request, res: Response): Promise
       ? await generateOpenRouterReply(messages, context, OPENROUTER_MODEL_IDS[0])
       : provider === "cloudflare"
         ? await generateCloudflareReply(messages, context, CLOUDFLARE_MODEL_IDS[0])
-        : provider === "huggingface"
-          ? await generateHuggingFaceReply(messages, context, HUGGINGFACE_MODEL_IDS[0])
           : await generateGeminiReply(messages, context, (env.GEMINI_MODEL ?? GEMINI_MODEL_IDS[0]) as typeof GEMINI_MODEL_IDS[number]);
   let raw = result.text.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
   const first = raw.indexOf("{");
