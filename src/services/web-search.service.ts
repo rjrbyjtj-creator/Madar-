@@ -37,101 +37,6 @@ function safeResultUrl(raw: string): string | null {
   }
 }
 
-async function searchOpenSerp(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
-  if (!env.OPENSERP_BASE_URL) return [];
-
-  const controller = new AbortController();
-  const searchEngine = async (engine: "google" | "baidu" | "yandex" | "ecosia", timeoutMs: number) => {
-    const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
-    endpoint.searchParams.set("text", query);
-    endpoint.searchParams.set("limit", String(limit));
-    endpoint.searchParams.set("format", "json");
-    const response = await fetch(endpoint, {
-      headers: { "Accept": "application/json" },
-      signal: AbortSignal.any([controller.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(timeoutMs)]),
-    });
-    if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
-    const payload = await response.json() as {
-      results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
-    };
-    const rows = Array.isArray(payload.results) ? payload.results : [];
-    const results: WebSearchResult[] = [];
-    for (const row of rows) {
-      if (row.type && row.type !== "organic") continue;
-      const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
-      if (!url || results.some((item) => item.url === url)) continue;
-      results.push({
-        title: cleanText(row.title ?? "", 220) || url,
-        url,
-        snippet: cleanText(row.snippet ?? "", 700),
-        source: row.engine || engine,
-      });
-      if (results.length >= limit) break;
-    }
-    if (!results.length) throw new Error(`${engine}: no usable results`);
-    return { engine, results };
-  };
-
-  try {
-    // The known working engine and Google are raced together instead of
-    // waiting up to 7 seconds for each blocked engine sequentially.
-    try {
-      const first = await Promise.any([
-        searchEngine("baidu", 3_000),
-        searchEngine("google", 3_000),
-      ]);
-      controller.abort();
-      console.info(`[WEB_SEARCH] OpenSERP ${first.engine} returned ${first.results.length} results.`);
-      return first.results;
-    } catch {
-      // If both primary engines fail, try the remaining engines together.
-    }
-
-    const fallbackController = new AbortController();
-    try {
-      const fallback = await Promise.any(
-        (["yandex", "ecosia"] as const).map(async (engine) => {
-          const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
-          endpoint.searchParams.set("text", query);
-          endpoint.searchParams.set("limit", String(limit));
-          endpoint.searchParams.set("format", "json");
-          const response = await fetch(endpoint, {
-            headers: { "Accept": "application/json" },
-            signal: AbortSignal.any([fallbackController.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(2_000)]),
-          });
-          if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
-          const payload = await response.json() as {
-            results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
-          };
-          const rows = Array.isArray(payload.results) ? payload.results : [];
-          const results: WebSearchResult[] = [];
-          for (const row of rows) {
-            if (row.type && row.type !== "organic") continue;
-            const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
-            if (!url || results.some((item) => item.url === url)) continue;
-            results.push({
-              title: cleanText(row.title ?? "", 220) || url,
-              url,
-              snippet: cleanText(row.snippet ?? "", 700),
-              source: row.engine || engine,
-            });
-            if (results.length >= limit) break;
-          }
-          if (!results.length) throw new Error(`${engine}: no usable results`);
-          return { engine, results };
-        }),
-      );
-      fallbackController.abort();
-      console.info(`[WEB_SEARCH] OpenSERP fallback ${fallback.engine} returned ${fallback.results.length} results.`);
-      return fallback.results;
-    } catch {
-      throw new Error("OpenSERP search engines did not return usable results within the time limit.");
-    }
-  } finally {
-    controller.abort();
-  }
-}
-
 async function searchDuckDuckGo(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
   const endpoint = new URL("https://html.duckduckgo.com/html/");
   endpoint.searchParams.set("q", query);
@@ -171,32 +76,9 @@ export async function searchWeb(query: string, maxResults = 6): Promise<WebSearc
   const q = query.trim().slice(0, 400);
   if (!q) throw new Error("A non-empty search query is required.");
   const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
-  const controller = new AbortController();
-  const candidates: Array<Promise<{ source: string; results: WebSearchResult[] }>> = [];
-
-  if (env.OPENSERP_BASE_URL) {
-    candidates.push(
-      searchOpenSerp(q, limit, controller.signal).then((results) => ({ source: "OpenSERP", results })),
-    );
-  }
-  candidates.push(
-    searchDuckDuckGo(q, limit, controller.signal).then((results) => ({ source: "DuckDuckGo", results })),
-  );
-
-  try {
-    // Race independent search backends. The first usable result wins; abort the
-    // slower backend so it cannot consume sockets or delay the model response.
-    const winner = await Promise.any(candidates);
-    controller.abort();
-    console.info(`[WEB_SEARCH] ${winner.source} returned ${winner.results.length} results.`);
-    return winner.results;
-  } catch (error) {
-    controller.abort();
-    const reasons = error instanceof AggregateError
-      ? error.errors.map((item) => item instanceof Error ? item.message : "unknown error").slice(0, 3).join("; ")
-      : error instanceof Error ? error.message : "unknown error";
-    throw new Error("All web search backends failed: " + reasons);
-  }
+  const results = await searchDuckDuckGo(q, limit);
+  console.info(`[WEB_SEARCH] DuckDuckGo returned ${results.length} results.`);
+  return results;
 }
 
 function isPublicAddress(address: string): boolean {
