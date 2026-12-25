@@ -1318,6 +1318,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const textbookContext = await retrieveTextbookContext(examPromptMessage, history.slice(-6).map((item) => item.content).join("\n"));
   const examKnowledgeContext = examGenerationMode && textbookContext ? textbookContext.slice(0, 7000) : textbookContext;
   const availableFilesContext = [studyFilesContext, examKnowledgeContext, examBankContext].filter(Boolean).join("\n\n") || undefined;
+  // The planner context loader performs a real database read before the model runs.
+  // Publish that operation directly; do not wait for a model function-call that may never happen.
+  if (plannerRelevant) {
+    reportAIActivity({ state: "data", label: "در حال خواندن برنامه‌های ذخیره‌شده" });
+  }
   const plannerContext = plannerRelevant
     ? [
         await buildPlannerContext(user._id, parsed.data.localDate),
