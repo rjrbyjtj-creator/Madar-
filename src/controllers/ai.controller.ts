@@ -1639,7 +1639,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
             : await generateExamInStages(providerMessages, examStudentContext, selectedProvider, parsed.data.modelId ?? (selectedProvider === "gemini" ? selectedGeminiModelId : selectedProvider === "groq" ? env.GROQ_MODEL : selectedProvider === "openrouter" ? OPENROUTER_MODEL_IDS[0] : selectedProvider === "cloudflare" ? CLOUDFLARE_MODEL_IDS[0] : selectedProvider === "huggingface" ? HUGGINGFACE_MODEL_IDS[0] : "gemini-3-8-flash"), requestedExamQuestionCount, requestedExamTotalScore)
       : isReplikMode
         ? await (async () => {
-            const candidates = getReplikProviderOrder(latestUserMessage);
+            const needsGeminiOnly = Boolean(
+              parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode ||
+              conversationDocuments.length || textbookPdfAttachment
+            );
+            const candidates: ReplikProvider[] = needsGeminiOnly ? ["gemini"] : getReplikProviderOrder(latestUserMessage);
             let lastError: unknown;
             for (const provider of candidates) {
               try {
