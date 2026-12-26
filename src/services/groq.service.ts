@@ -64,6 +64,7 @@ export function getGroqApiKeys(): string[] {
     env.GROQ_API_KEY_4,
     env.GROQ_API_KEY_5,
     env.GROQ_API_KEY_6,
+    env.GROQ_API_KEY_7,
   ].map((key) => key.trim()).filter(Boolean).filter((key, index, all) => all.indexOf(key) === index);
 }
 
