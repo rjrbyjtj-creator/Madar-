@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getConfiguredGeminiApiKeys } from "./gemini-keys.js";
 
-test("returns all six configured Gemini key slots in order", () => {
+test("returns all seven configured Gemini key slots in order", () => {
   const keys = getConfiguredGeminiApiKeys({
     GEMINI_API_KEY: " key-1 ",
     GEMINI_API_KEY_2: "key-2",
