@@ -1704,7 +1704,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     // One shared wall-clock budget covers search plus all provider fallbacks.
     // Once pre-search produced usable results, disable web tools for this turn
     // so providers do not run the same search a second time.
-    webSearchToolEnabled: !webSearchSucceeded,
+    // An explicit search is attempted once by the shared gateway above. Do not let the model
+    // repeat the same failing network call within its much shorter provider deadline.
+    webSearchToolEnabled: !shouldSearchInternet,
     requestDeadlineMs: examGenerationMode ? undefined : chatRequestDeadlineMs,
     onActivity: activityId ? reportAIActivity : undefined,
     // The model can propose app/navigation actions with app permission, or
