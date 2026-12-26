@@ -69,7 +69,7 @@ function isExplicitWebSearchRequest(message: string): boolean {
   const text = normalizeWebIntentText(message);
   const searchVerb = /(?:سرچ|جست\s*وجو|جستجو|بگرد|بگردی|بگردید|گوگل\s*کن|سرچ\s*بزن|جستجو\s*کن|جست\s*وجو\s*کن|پیدا\s*کن|پیداش\s*کن|برو\s*(?:و\s*)?ببین|بررسی\s*کن|نگاه\s*کن|در\s*بیار|درآور)/i.test(text);
   const webScope = /(?:اینترنت|وب|آنلاین|سایت|گوگل|موتور\s*جستجو|منابع\s*آنلاین|صفحات\s*وب)/i.test(text);
-  const explicitSearchWord = /(?:سرچ|جست\s*وجو|جستجو|گوگل|google|search)/i.test(text);
+  const explicitSearchWord = /(?:سرچ|جست\s*وجو|جستجو|گوگل|\b(?:google|search)\b)/i.test(text);
   const freshTopic = /(?:خبر|اخبار|قیمت|نرخ|آب\s*و\s*هوا|وضعیت|نسخه|آپدیت|به\s*روزرسانی|انتشار|رویداد|نتیجه|اطلاعات\s*جدید|جدیدترین|آخرین)/i.test(text);
   const timeOrFreshness = /(?:امروز|فردا|این\s*هفته|این\s*ماه|امسال|جدید|جدیدترین|آخرین|فعلی|به\s*روز|به\s*روزترین)/i.test(text);
   const englishSearch = /\b(?:search|google|look\s*up|browse|find)\b/i.test(text) &&
