@@ -5,7 +5,7 @@ import { AppError } from "../utils/errors.js";
 import mongoose from "mongoose";
 import { executeAssistantTool, getAssistantToolDeclarations, ASSISTANT_TOOL_INSTRUCTION } from "./assistant-tools.service.js";
 import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
-import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
+import { assistantToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 import { orbitActionToolDeclaration, parseOrbitActionProposal, type OrbitActionProposal } from "./orbit-action-proposal.service.js";
 
 export type GeminiMessage = {
@@ -228,7 +228,7 @@ async function callModel(
       const name = call.name ?? "";
       const args = call.args ?? {};
       if (name === "propose_orbit_action" && allowOrbitActionTools) {
-        onActivity?.(plannerToolActivity(name));
+        onActivity?.(assistantToolActivity(name, args));
         const parsedAction = parseOrbitActionProposal(args);
         if (parsedAction) {
           orbitActionProposal = parsedAction;
