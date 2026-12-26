@@ -92,6 +92,13 @@ function normalizeExamIntentText(value: string): string {
 function isExamGenerationRequest(message: string, previousUserMessages = ""): boolean {
   const current = normalizeExamIntentText(message);
   const history = normalizeExamIntentText(previousUserMessages);
+  // Keep the web-search and exam-generation pipelines independent. A request to
+  // search for information about exams/questions is not an instruction to create
+  // an exam. Only an explicit exam-targeted creation command may enter that flow.
+  const explicitExamCreationTarget =
+    /(?:آزمون|امتحان|برگه\\s*(?:امتحان|آزمون|تشریحی|تستی))\\s*(?:رو\\s*)?(?:(?:به\\s*من|بهم|برام|واسم)\\s*)?(?:طراحی\\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\\s*(?:کن|بکن|کنی|کنید)|تولید\\s*(?:کن|بکن|کنی|کنید)|آماده\\s*(?:کن|بکن|کنی|کنید)|درست\\s*کن|ایجاد\\s*کن)/i.test(current) ||
+    /(?:طراحی\\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\\s*(?:کن|بکن|کنی|کنید)|تولید\\s*(?:کن|بکن|کنی|کنید)|آماده\\s*(?:کن|بکن|کنی|کنید)|درست\\s*کن|ایجاد\\s*کن)\\s*.{0,35}(?:آزمون|امتحان|برگه\\s*(?:امتحان|آزمون))/i.test(current);
+  if (isExplicitWebSearchRequest(message) && !explicitExamCreationTarget) return false;
   const hasQuestionArtifact = /(آزمون|امتحان|آزمونک|کوییز|کوئیز|quiz|برگه\s*(?:امتحان|آزمون|تشریحی|تستی|سوال|سؤال)|نمونه\s*سوال|نمونه\s*سؤال|سوال(?:ات)?|سؤال(?:ات)?|پرسش)/i.test(current);
   // Only explicit creation/quiz-taking verbs activate the heavy exam pipeline.
   // Words such as «بده»، «برام»، «ساختار» or an old assistant reply are not sufficient.
