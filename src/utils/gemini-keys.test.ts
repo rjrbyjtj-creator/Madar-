@@ -10,8 +10,9 @@ test("returns all six configured Gemini key slots in order", () => {
     GEMINI_API_KEY_4: "key-4",
     GEMINI_API_KEY_5: "key-5",
     GEMINI_API_KEY_6: "key-6",
+    GEMINI_API_KEY_7: "key-7",
   });
-  assert.deepEqual(keys, ["key-1", "key-2", "key-3", "key-4", "key-5", "key-6"]);
+  assert.deepEqual(keys, ["key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7"]);
 });
 
 test("ignores empty slots and de-duplicates repeated keys", () => {
