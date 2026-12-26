@@ -1459,6 +1459,10 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   let webSearchContext: string | undefined;
   let webSearchSucceeded = false;
   if (shouldSearchInternet) {
+    reportAIActivity({
+      state: "search",
+      label: "در حال جست‌وجوی وب درباره «" + searchQuery.replace(/\\s+/g, " ").slice(0, 65) + "»",
+    });
     try {
       console.info("[WEB_SEARCH] Explicit web-search intent detected.", {
         followup: isSearchFollowup,
