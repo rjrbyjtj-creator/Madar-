@@ -1697,6 +1697,8 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     });
   }
 
+  reportAIActivity({ state: "analyze", label: "در حال تحلیل درخواست و یکپارچه‌سازی اطلاعات مرتبط" });
+
   const aiStudentContext = {
     name: user.name,
     role: user.role,
@@ -1788,6 +1790,8 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     }
     return generateGeminiReply(aiMessages, providerContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
   };
+
+  reportAIActivity({ state: "write", label: "در حال تولید پاسخ با مدل هوش مصنوعی انتخاب‌شده" });
 
   const aiResult = examSourceMissing
     ? { text: JSON.stringify({ clarification: examSourceClarification }), planProposal: undefined, planDeletionProposal: undefined }
