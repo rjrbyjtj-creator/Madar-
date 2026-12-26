@@ -37,48 +37,155 @@ function safeResultUrl(raw: string): string | null {
   }
 }
 
-async function searchDuckDuckGo(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
-  const endpoint = new URL("https://html.duckduckgo.com/html/");
-  endpoint.searchParams.set("q", query);
-  const response = await fetch(endpoint, {
-    headers: {
-      "Accept": "text/html",
-      "User-Agent": "Mozilla/5.0 (compatible; REPLIKSearch/1.0; +https://rjrbyjtj-creator.github.io/Madar-F/)",
-    },
-    signal: AbortSignal.any([
-      ...(parentSignal ? [parentSignal] : []),
-      AbortSignal.timeout(5_000),
-    ]),
-  });
-  if (!response.ok) throw new Error(`DuckDuckGo returned HTTP ${response.status}.`);
-  const html = (await response.text()).slice(0, 2_500_000);
-  const results: WebSearchResult[] = [];
-  const anchorPattern = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = anchorPattern.exec(html)) !== null) {
-    const url = safeResultUrl(decodeHtml(match[1]));
-    if (!url || results.some((item) => item.url === url)) continue;
-    const afterAnchor = html.slice(anchorPattern.lastIndex, anchorPattern.lastIndex + 3000);
-    const snippetMatch = afterAnchor.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td)>/i);
-    results.push({
-      title: cleanText(match[2], 220) || url,
-      url,
-      snippet: cleanText(snippetMatch?.[1] ?? "", 700),
-      source: new URL(url).hostname,
+async function searchOpenSerp(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
+  if (!env.OPENSERP_BASE_URL) return [];
+
+  const controller = new AbortController();
+  const searchEngine = async (engine: "google" | "baidu" | "yandex" | "ecosia", timeoutMs: number) => {
+    const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
+    endpoint.searchParams.set("text", query);
+    endpoint.searchParams.set("limit", String(limit));
+    endpoint.searchParams.set("format", "json");
+    const response = await fetch(endpoint, {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.any([controller.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(timeoutMs)]),
     });
-    if (results.length >= limit) break;
+    if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
+    const payload = await response.json() as {
+      results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+    };
+    const rows = Array.isArray(payload.results) ? payload.results : [];
+    const results: WebSearchResult[] = [];
+    for (const row of rows) {
+      if (row.type && row.type !== "organic") continue;
+      const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+      if (!url || results.some((item) => item.url === url)) continue;
+      results.push({
+        title: cleanText(row.title ?? "", 220) || url,
+        url,
+        snippet: cleanText(row.snippet ?? "", 700),
+        source: row.engine || engine,
+      });
+      if (results.length >= limit) break;
+    }
+    if (!results.length) throw new Error(`${engine}: no usable results`);
+    return { engine, results };
+  };
+
+  try {
+    // The known working engine and Google are raced together instead of
+    // waiting up to 7 seconds for each blocked engine sequentially.
+    try {
+      const first = await Promise.any([
+        searchEngine("baidu", 3_000),
+        searchEngine("google", 3_000),
+      ]);
+      controller.abort();
+      console.info(`[WEB_SEARCH] OpenSERP ${first.engine} returned ${first.results.length} results.`);
+      return first.results;
+    } catch {
+      // If both primary engines fail, try the remaining engines together.
+    }
+
+    const fallbackController = new AbortController();
+    try {
+      const fallback = await Promise.any(
+        (["yandex", "ecosia"] as const).map(async (engine) => {
+          const endpoint = new URL(`/${engine}/search`, env.OPENSERP_BASE_URL);
+          endpoint.searchParams.set("text", query);
+          endpoint.searchParams.set("limit", String(limit));
+          endpoint.searchParams.set("format", "json");
+          const response = await fetch(endpoint, {
+            headers: { "Accept": "application/json" },
+            signal: AbortSignal.any([fallbackController.signal, ...(parentSignal ? [parentSignal] : []), AbortSignal.timeout(2_000)]),
+          });
+          if (!response.ok) throw new Error(`${engine}: HTTP ${response.status}`);
+          const payload = await response.json() as {
+            results?: Array<{ type?: string; title?: string; url?: string; snippet?: string; engine?: string }>;
+          };
+          const rows = Array.isArray(payload.results) ? payload.results : [];
+          const results: WebSearchResult[] = [];
+          for (const row of rows) {
+            if (row.type && row.type !== "organic") continue;
+            const url = typeof row.url === "string" ? safeResultUrl(row.url) : null;
+            if (!url || results.some((item) => item.url === url)) continue;
+            results.push({
+              title: cleanText(row.title ?? "", 220) || url,
+              url,
+              snippet: cleanText(row.snippet ?? "", 700),
+              source: row.engine || engine,
+            });
+            if (results.length >= limit) break;
+          }
+          if (!results.length) throw new Error(`${engine}: no usable results`);
+          return { engine, results };
+        }),
+      );
+      fallbackController.abort();
+      console.info(`[WEB_SEARCH] OpenSERP fallback ${fallback.engine} returned ${fallback.results.length} results.`);
+      return fallback.results;
+    } catch {
+      throw new Error("OpenSERP search engines did not return usable results within the time limit.");
+    }
+  } finally {
+    controller.abort();
   }
-  if (!results.length) throw new Error("DuckDuckGo returned no parseable results.");
-  return results;
 }
 
-export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
-  const q = query.trim().slice(0, 400);
-  if (!q) throw new Error("A non-empty search query is required.");
-  const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
-  const results = await searchDuckDuckGo(q, limit);
-  console.info(`[WEB_SEARCH] DuckDuckGo returned ${results.length} results.`);
-  return results;
+async function searchDuckDuckGo(query: string, limit: number, parentSignal?: AbortSignal): Promise<WebSearchResult[]> {
+  const endpoints = [
+    { url: "https://html.duckduckgo.com/html/", parser: "html" as const },
+    { url: "https://lite.duckduckgo.com/lite/", parser: "lite" as const },
+  ];
+  let lastError: unknown;
+  for (const candidate of endpoints) {
+    try {
+      const endpoint = new URL(candidate.url);
+      endpoint.searchParams.set("q", query);
+      const response = await fetch(endpoint, {
+        headers: {
+          "Accept": "text/html",
+          "User-Agent": "Mozilla/5.0 (compatible; REPLIKSearch/1.0; +https://rjrbyjtj-creator.github.io/Madar-F/)",
+        },
+        signal: AbortSignal.any([
+          ...(parentSignal ? [parentSignal] : []),
+          AbortSignal.timeout(4_000),
+        ]),
+      });
+      if (!response.ok) throw new Error(`DuckDuckGo ${candidate.parser} returned HTTP ${response.status}.`);
+      const html = (await response.text()).slice(0, 2_500_000);
+      const results: WebSearchResult[] = [];
+      const patterns = candidate.parser === "html"
+        ? [/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi]
+        : [/<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi, /<a[^>]*href="([^"]+)"[^>]*class="[^"]*result-link[^"]*"[^>]*>([\\s\\S]*?)<\\/a>/gi];
+      for (const pattern of patterns) {
+        let match: RegExpExecArray | null;
+        while ((match = pattern.exec(html)) !== null) {
+          const url = safeResultUrl(decodeHtml(match[1]));
+          if (!url || results.some((item) => item.url === url)) continue;
+          const afterAnchor = html.slice(pattern.lastIndex, pattern.lastIndex + 3000);
+          const snippetMatch = afterAnchor.match(candidate.parser === "html"
+            ? /class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:a|td)>/i
+            : /class="[^"]*result-snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/td>/i);
+          results.push({
+            title: cleanText(match[2], 220) || url,
+            url,
+            snippet: cleanText(snippetMatch?.[1] ?? "", 700),
+            source: new URL(url).hostname,
+          });
+          if (results.length >= limit) break;
+        }
+        if (results.length >= limit) break;
+      }
+      if (!results.length) throw new Error(`DuckDuckGo ${candidate.parser} returned no parseable results.`);
+      console.info(`[WEB_SEARCH] DuckDuckGo ${candidate.parser} returned ${results.length} results.`);
+      return results;
+    } catch (error) {
+      lastError = error;
+      if (parentSignal?.aborted) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("DuckDuckGo search failed.");
 }
 
 function isPublicAddress(address: string): boolean {
