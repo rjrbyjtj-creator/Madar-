@@ -404,13 +404,14 @@ function extractExamJson(raw: string): unknown {
 
 
 type ExamProvider = "gemini" | "groq" | "cloudflare" | "coarena";
-type ReplikProvider = Exclude<ExamProvider, "coarena">;
+type ReplikProvider = ExamProvider;
 
 function getReplikProviderOrder(message: string): ReplikProvider[] {
   const configured: Record<ReplikProvider, boolean> = {
     gemini: [env.GEMINI_API_KEY, env.GEMINI_API_KEY_2, env.GEMINI_API_KEY_3, env.GEMINI_API_KEY_4, env.GEMINI_API_KEY_5, env.GEMINI_API_KEY_6].some((key) => key.trim().length > 0),
     groq: [env.GROQ_API_KEY, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5, env.GROQ_API_KEY_6].some((key) => key.trim().length > 0),
     cloudflare: env.CLOUDFLARE_API_TOKEN.trim().length > 0 && env.CLOUDFLARE_ACCOUNT_ID.trim().length > 0,
+    coarena: [env.COARENA_API_KEY, env.COARENA_API_KEY_2, env.COARENA_API_KEY_3, env.COARENA_API_KEY_4, env.COARENA_API_KEY_5, env.COARENA_API_KEY_6, env.COARENA_API_KEY_7].some((key) => key.trim().length > 0),
   };
   const text = message.toLowerCase();
   const codeTask = /(?:کد|برنامه.?نویسی|دیباگ|باگ|خطای کد|typescript|javascript|python|react|api|backend|frontend|code|debug)/i.test(text);
@@ -420,14 +421,14 @@ function getReplikProviderOrder(message: string): ReplikProvider[] {
   // Cloudflare is currently the healthiest low-latency provider in production.
   // Keep the remaining providers as ordered fallbacks, not parallel duplicate calls.
   const priorities: ReplikProvider[] = mathTask
-    ? ["gemini", "cloudflare", "groq"]
+    ? ["gemini", "cloudflare", "groq", "coarena"]
     : codeTask
-      ? ["cloudflare", "groq", "gemini"]
+      ? ["cloudflare", "groq", "gemini", "coarena"]
       : writingTask
-        ? ["cloudflare", "gemini", "groq"]
+        ? ["cloudflare", "gemini", "groq", "coarena"]
         : researchTask
-          ? ["cloudflare", "gemini", "groq"]
-          : ["cloudflare", "gemini", "groq"];
+          ? ["cloudflare", "gemini", "groq", "coarena"]
+          : ["cloudflare", "gemini", "groq", "coarena"];
   const available = priorities.filter((provider) => configured[provider]);
   console.info("[REPLIK_ROUTER] provider order", {
     task: codeTask ? "code" : mathTask ? "reasoning" : writingTask ? "writing" : researchTask ? "research" : "general",
@@ -1780,7 +1781,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   } : aiStudentContext;
 
   const generateProviderReply = async (provider: ExamProvider): Promise<Awaited<ReturnType<typeof generateGeminiReply>>> => {
-    const providerBudgetMs = provider === "gemini" ? 12_000 : provider === "cloudflare" ? 11_000 : 7_000;
+    const providerBudgetMs = provider === "gemini" ? 24_000 : provider === "cloudflare" ? 18_000 : 18_000;
     const providerContext = {
       ...aiStudentContext,
       requestDeadlineMs: aiStudentContext.requestDeadlineMs
@@ -1794,7 +1795,13 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
       return generateCloudflareReply(aiMessages, providerContext, CLOUDFLARE_MODEL_IDS[0]);
     }
     if (provider === "coarena") {
-      throw new AppError(503, "PROVIDER_NOT_AVAILABLE", "این سرویس در مسیریاب REPLIK فعال نیست.");
+      const coarenaContext = [providerContext.availableFilesContext, providerContext.articleWriterContext].filter(Boolean).join("\n\n");
+      return generateCoarenaReply(
+        aiMessages.map(({ role, content }) => ({ role, content })),
+        "gemini-3-8-flash",
+        coarenaContext,
+        providerContext.requestDeadlineMs,
+      );
     }
     return generateGeminiReply(aiMessages, providerContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
   };
@@ -1827,6 +1834,9 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
               const providerStartedAt = Date.now();
               try {
                 const result = await generateProviderReply(provider);
+                if (!result.text || !result.text.trim()) {
+                  throw new AppError(502, "EMPTY_PROVIDER_RESPONSE", "مدل پاسخ خالی برگرداند.");
+                }
                 console.info("[REPLIK_ROUTER] provider succeeded", {
                   provider,
                   durationMs: Date.now() - providerStartedAt,
