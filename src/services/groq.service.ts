@@ -7,7 +7,7 @@ import {
   ASSISTANT_TOOL_INSTRUCTION,
 } from "./assistant-tools.service.js";
 import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
-import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
+import { assistantToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const GROQ_MODEL_IDS = [
   "openai/gpt-oss-120b",
@@ -298,7 +298,7 @@ export async function generateGroqReply(
         let args: unknown = {};
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
-        student.onActivity?.(plannerToolActivity(call.function.name));
+        student.onActivity?.(assistantToolActivity(call.function.name, args));
         const executed = await executeAssistantTool(
           call.function.name,
           args,
