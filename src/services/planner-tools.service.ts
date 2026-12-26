@@ -34,7 +34,7 @@ export const plannerToolDeclarations = [
         activity: { type: "string", minLength: 4, maxLength: 110, description: "توضیح کوتاه فارسی برای نمایش کاری که همین حالا شروع می‌شود؛ بدون زنجیره فکر خصوصی." },
         to: { type: "string", description: "پایان بازه به فرمت YYYY-MM-DD" },
       },
-      required: ["from", "to"],
+      required: ["from", "to", "activity"],
     },
   },
   {
@@ -58,7 +58,7 @@ export const plannerToolDeclarations = [
           },
         },
       },
-      required: ["items"],
+      required: ["items", "activity"],
     },
   },
   {
@@ -86,7 +86,7 @@ export const plannerToolDeclarations = [
         },
         note: { type: "string" },
       },
-      required: ["date", "tasks"],
+      required: ["date", "tasks", "activity"],
     },
   },
 ] as const;
