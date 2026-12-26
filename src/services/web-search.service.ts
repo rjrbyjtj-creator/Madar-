@@ -188,6 +188,39 @@ async function searchDuckDuckGo(query: string, limit: number, parentSignal?: Abo
   throw lastError instanceof Error ? lastError : new Error("DuckDuckGo search failed.");
 }
 
+
+export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
+  const q = query.trim().slice(0, 400);
+  if (!q) throw new Error("A non-empty search query is required.");
+  const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
+  const controller = new AbortController();
+  const candidates: Array<Promise<{ source: string; results: WebSearchResult[] }>> = [];
+
+  if (env.OPENSERP_BASE_URL) {
+    candidates.push(
+      searchOpenSerp(q, limit, controller.signal).then((results) => ({ source: "OpenSERP", results })),
+    );
+  }
+  candidates.push(
+    searchDuckDuckGo(q, limit, controller.signal).then((results) => ({ source: "DuckDuckGo", results })),
+  );
+
+  try {
+    // Return the first usable search result set. A slow or blocked engine must
+    // never hold the user request while another independent engine can answer.
+    const winner = await Promise.any(candidates);
+    controller.abort();
+    console.info(`[WEB_SEARCH] ${winner.source} returned ${winner.results.length} results.`);
+    return winner.results;
+  } catch (error) {
+    controller.abort();
+    const reasons = error instanceof AggregateError
+      ? error.errors.map((item) => item instanceof Error ? item.message : "unknown error").slice(0, 3).join("; ")
+      : error instanceof Error ? error.message : "unknown error";
+    throw new Error("All web search backends failed: " + reasons);
+  }
+}
+
 function isPublicAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {
