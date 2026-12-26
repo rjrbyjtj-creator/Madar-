@@ -15,6 +15,7 @@ type ActivitySession = {
   listeners: Set<(event: ActivityEvent) => void>;
   history: ActivityEvent[];
   finished: boolean;
+  lastActivityKey: string;
 };
 
 const sessions = new Map<string, ActivitySession>();
@@ -27,6 +28,7 @@ function getOrCreateSession(activityId: string, userId: string): ActivitySession
     listeners: new Set(),
     history: [],
     finished: false,
+    lastActivityKey: "",
   };
   sessions.set(activityId, session);
   return session;
@@ -35,6 +37,9 @@ function getOrCreateSession(activityId: string, userId: string): ActivitySession
 function broadcast(session: ActivitySession, event: ActivityEvent): void {
   if (session.finished && event.type !== "done") return;
   if (event.type === "activity") {
+    const key = normalizeActivityKey(event.data);
+    if (key === session.lastActivityKey) return;
+    session.lastActivityKey = key;
     session.history.push(event);
     if (session.history.length > 30) session.history.shift();
   }
@@ -80,6 +85,30 @@ export function subscribeAIActivity(
 
   session.listeners.add(listener);
   return () => session.listeners.delete(listener);
+}
+
+function normalizeActivityKey(step: AIActivityStep): string {
+  return (step.state + ":" + step.label)
+    .normalize("NFKC")
+    .replace(/[\u200c\u200f\u200e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase("fa");
+}
+
+export function assistantToolActivity(toolName: string, rawArgs: unknown): AIActivityStep {
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs as Record<string, unknown> : {};
+  const supplied = typeof args.activity === "string" ? args.activity.trim() : "";
+  const label = supplied.replace(/\s+/g, " ").slice(0, 110);
+  const fallback = plannerToolActivity(toolName);
+  if (label.length >= 4) return { ...fallback, label };
+  const detail = typeof args.query === "string" ? args.query
+    : typeof args.url === "string" ? args.url
+    : typeof args.title === "string" ? args.title
+    : "";
+  if (toolName === "web_search" && detail) return { state: "search", label: "در حال جست‌وجوی وب درباره «" + detail.slice(0, 65) + "»" };
+  if (toolName === "web_fetch" && detail) return { state: "read", label: "در حال بررسی محتوای صفحه وب" };
+  return fallback;
 }
 
 export function plannerToolActivity(toolName: string): AIActivityStep {
