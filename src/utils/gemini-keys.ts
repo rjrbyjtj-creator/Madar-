@@ -5,6 +5,7 @@ export type GeminiApiKeySource = {
   GEMINI_API_KEY_4?: string | null;
   GEMINI_API_KEY_5?: string | null;
   GEMINI_API_KEY_6?: string | null;
+  GEMINI_API_KEY_7?: string | null;
 };
 
 /** Return configured Gemini keys in stable priority order. */
@@ -16,6 +17,7 @@ export function getConfiguredGeminiApiKeys(source: GeminiApiKeySource): string[]
     source.GEMINI_API_KEY_4,
     source.GEMINI_API_KEY_5,
     source.GEMINI_API_KEY_6,
+    source.GEMINI_API_KEY_7,
   ];
   return [...new Set(values.map((value) => String(value ?? "").trim()).filter(Boolean))];
 }
