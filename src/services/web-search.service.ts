@@ -156,8 +156,8 @@ async function searchDuckDuckGo(query: string, limit: number, parentSignal?: Abo
       const html = (await response.text()).slice(0, 2_500_000);
       const results: WebSearchResult[] = [];
       const patterns = candidate.parser === "html"
-        ? [/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi]
-        : [/<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi, /<a[^>]*href="([^"]+)"[^>]*class="[^"]*result-link[^"]*"[^>]*>([\\s\\S]*?)<\\/a>/gi];
+        ? [/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi]
+        : [/<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, /<a[^>]*href="([^"]+)"[^>]*class="[^"]*result-link[^"]*"[^>]*>([\s\S]*?)<\/a>/gi];
       for (const pattern of patterns) {
         let match: RegExpExecArray | null;
         while ((match = pattern.exec(html)) !== null) {
@@ -165,8 +165,8 @@ async function searchDuckDuckGo(query: string, limit: number, parentSignal?: Abo
           if (!url || results.some((item) => item.url === url)) continue;
           const afterAnchor = html.slice(pattern.lastIndex, pattern.lastIndex + 3000);
           const snippetMatch = afterAnchor.match(candidate.parser === "html"
-            ? /class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:a|td)>/i
-            : /class="[^"]*result-snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/td>/i);
+            ? /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td)>/i
+            : /class="[^"]*result-snippet[^"]*"[^>]*>([\s\S]*?)<\/td>/i);
           results.push({
             title: cleanText(match[2], 220) || url,
             url,
