@@ -46,15 +46,18 @@ export const orbitActionToolDeclaration = {
       label: { type: "string", maxLength: 120 },
       confirmation: { type: "string", maxLength: 500 },
       reason: { type: "string" },
+      activity: { type: "string", minLength: 4, maxLength: 110, description: "توضیح کوتاه فارسی درباره اقدام مشخصی که همین حالا برای آن پیشنهاد ساخته می‌شود؛ بدون زنجیره فکر خصوصی." },
     },
-    required: ["action", "reason"],
+    required: ["action", "reason", "activity"],
   },
 } as const;
 
 const SENSITIVE_ORBIT_TARGET_RE = /\\b(send|send message|submit|delete|remove|purchase|buy|pay|payment|checkout|transfer|publish|post|confirm|authorize|accept|reject|decline|archive|reset|logout|unsubscribe|invite|share|upload)\\b|ارسال|ثبت|حذف|پاک(?:سازی|کردن)?|پرداخت|خرید|انتقال|پول|تأیید|تایید|مجوز|امنیت|خروج از حساب/i;
 
 export function parseOrbitActionProposal(value: unknown): OrbitActionProposal | null {
-  const parsed = orbitActionSchema.safeParse(value);
+  const proposalInput = value && typeof value === "object" ? { ...(value as Record<string, unknown>) } : value;
+  if (proposalInput && typeof proposalInput === "object") delete (proposalInput as Record<string, unknown>).activity;
+  const parsed = orbitActionSchema.safeParse(proposalInput);
   if (!parsed.success) return null;
   if (parsed.data.action === "click_primary" && SENSITIVE_ORBIT_TARGET_RE.test(parsed.data.target)) return null;
   return parsed.data;
