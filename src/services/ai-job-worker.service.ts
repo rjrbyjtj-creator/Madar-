@@ -143,7 +143,7 @@ async function processNextExamJob(): Promise<void> {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "ساخت آزمون ناموفق بود.";
-    logger.error({ jobId: claimedJobId, attempt: claimedJobId ? undefined : undefined, error: message }, "Exam generation worker failed");
+    logger.error({ jobId: claimedJobId, error: message }, "Exam generation worker failed");
     // Only the worker holding the current lease may transition the job to failed.
     // A worker that lost its lease must not overwrite the newer worker's status.
     if (claimedJobId && leaseToken) {
