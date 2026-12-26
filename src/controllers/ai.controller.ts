@@ -96,8 +96,8 @@ function isExamGenerationRequest(message: string, previousUserMessages = ""): bo
   // search for information about exams/questions is not an instruction to create
   // an exam. Only an explicit exam-targeted creation command may enter that flow.
   const explicitExamCreationTarget =
-    /(?:آزمون|امتحان|برگه\\s*(?:امتحان|آزمون|تشریحی|تستی))\\s*(?:رو\\s*)?(?:(?:به\\s*من|بهم|برام|واسم)\\s*)?(?:طراحی\\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\\s*(?:کن|بکن|کنی|کنید)|تولید\\s*(?:کن|بکن|کنی|کنید)|آماده\\s*(?:کن|بکن|کنی|کنید)|درست\\s*کن|ایجاد\\s*کن)/i.test(current) ||
-    /(?:طراحی\\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\\s*(?:کن|بکن|کنی|کنید)|تولید\\s*(?:کن|بکن|کنی|کنید)|آماده\\s*(?:کن|بکن|کنی|کنید)|درست\\s*کن|ایجاد\\s*کن)\\s*.{0,35}(?:آزمون|امتحان|برگه\\s*(?:امتحان|آزمون))/i.test(current);
+    /(?:آزمون|امتحان|برگه\s*(?:امتحان|آزمون|تشریحی|تستی))\s*(?:رو\s*)?(?:(?:به\s*من|بهم|برام|واسم)\s*)?(?:طراحی\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\s*(?:کن|بکن|کنی|کنید)|تولید\s*(?:کن|بکن|کنی|کنید)|آماده\s*(?:کن|بکن|کنی|کنید)|درست\s*کن|ایجاد\s*کن)/i.test(current) ||
+    /(?:طراحی\s*(?:کن|بکن|کنی|کنید)|بساز(?:م|ی|ید)?|تهیه\s*(?:کن|بکن|کنی|کنید)|تولید\s*(?:کن|بکن|کنی|کنید)|آماده\s*(?:کن|بکن|کنی|کنید)|درست\s*کن|ایجاد\s*کن)\s*.{0,35}(?:آزمون|امتحان|برگه\s*(?:امتحان|آزمون))/i.test(current);
   if (isExplicitWebSearchRequest(message) && !explicitExamCreationTarget) return false;
   const hasQuestionArtifact = /(آزمون|امتحان|آزمونک|کوییز|کوئیز|quiz|برگه\s*(?:امتحان|آزمون|تشریحی|تستی|سوال|سؤال)|نمونه\s*سوال|نمونه\s*سؤال|سوال(?:ات)?|سؤال(?:ات)?|پرسش)/i.test(current);
   // Only explicit creation/quiz-taking verbs activate the heavy exam pipeline.
