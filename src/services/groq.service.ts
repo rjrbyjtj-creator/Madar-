@@ -227,6 +227,9 @@ export async function generateGroqReply(
   let proposal: PlannerProposal | undefined;
   let deletionProposal: PlannerDeletionProposal | undefined;
   const examToolMode = Boolean(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است"));
+  // Exam stages can contain full question JSON, rubrics and SVG figures.
+  // Retry once with a larger output cap if Groq truncates the first response.
+  let examTokenRetryUsed = false;
   const latestUserText = normalized[normalized.length - 1]?.content ?? "";
   const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
   const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode, student.webSearchToolEnabled !== false);
@@ -238,7 +241,7 @@ export async function generateGroqReply(
         temperature: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 0.2 : 0.6,
         // Keep ordinary chats below Groq's smaller per-minute token budgets.
         // Long-form exam generation retains its larger output allowance.
-        max_completion_tokens: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 3072 : student.articleWriterContext ? 1024 : 512,
+        max_completion_tokens: examToolMode ? (examTokenRetryUsed ? 32768 : 16384) : student.articleWriterContext ? 1024 : 512,
         ...(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? { response_format: { type: "json_object" } } : {}),
         tools, tool_choice: "auto", parallel_tool_calls: false,
       }, student.requestDeadlineMs);
@@ -259,7 +262,18 @@ export async function generateGroqReply(
       };
       const finishReason = data.choices?.[0]?.finish_reason;
       if (finishReason === "length") {
-        throw new AppError(502, "GROQ_MAX_TOKENS", "خروجی مدل Groq به سقف توکن رسید و ناقص ماند. محدوده آزمون را کوتاه‌تر کن یا آن را در دو بخش بساز.");
+        if (examToolMode && !examTokenRetryUsed) {
+          examTokenRetryUsed = true;
+          console.warn("[AI] Groq exam stage reached its initial output cap; retrying once with 32768 completion tokens.");
+          continue;
+        }
+        throw new AppError(
+          502,
+          "GROQ_MAX_TOKENS",
+          examToolMode
+            ? "خروجی آزمون حتی پس از افزایش خودکار سقف به ۳۲۷۶۸ توکن کامل نشد؛ برای حفظ کیفیت، خروجی ناقص ذخیره نشد. محدوده یا تعداد سؤال‌ها را به دو بخش تقسیم کن."
+            : "خروجی مدل Groq به سقف توکن رسید و ناقص ماند.",
+        );
       }
       const message = data.choices?.[0]?.message;
       const calls = message?.tool_calls ?? [];
