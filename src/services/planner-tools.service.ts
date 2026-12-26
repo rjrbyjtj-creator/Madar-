@@ -31,6 +31,7 @@ export const plannerToolDeclarations = [
       type: "object",
       properties: {
         from: { type: "string", description: "شروع بازه به فرمت YYYY-MM-DD" },
+        activity: { type: "string", minLength: 4, maxLength: 110, description: "توضیح کوتاه فارسی برای نمایش کاری که همین حالا شروع می‌شود؛ بدون زنجیره فکر خصوصی." },
         to: { type: "string", description: "پایان بازه به فرمت YYYY-MM-DD" },
       },
       required: ["from", "to"],
@@ -42,6 +43,7 @@ export const plannerToolDeclarations = [
     parametersJsonSchema: {
       type: "object",
       properties: {
+        activity: { type: "string", minLength: 4, maxLength: 110, description: "توضیح کوتاه فارسی برای نمایش کاری که همین حالا شروع می‌شود؛ بدون زنجیره فکر خصوصی." },
         items: {
           type: "array",
           minItems: 1,
@@ -66,6 +68,7 @@ export const plannerToolDeclarations = [
       type: "object",
       properties: {
         date: { type: "string", description: "تاریخ برنامه به فرمت YYYY-MM-DD" },
+        activity: { type: "string", minLength: 4, maxLength: 110, description: "توضیح کوتاه فارسی برای نمایش کاری که همین حالا شروع می‌شود؛ بدون زنجیره فکر خصوصی." },
         tasks: {
           type: "array",
           items: {
