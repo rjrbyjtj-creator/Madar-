@@ -89,17 +89,35 @@ async function processNextExamJob(): Promise<void> {
 
     let responseStatus = 200;
     let responsePayload: Record<string, unknown> | undefined;
+    const finishListeners: Array<() => void> = [];
+    let responseFinished = false;
     const workerRequest = {
       body: { ...payload, conversationId: String(job.conversation) },
     } as unknown as Request;
     const workerResponse = {
       locals: { user, skipExamQueue: true, examJobId: jobId, examJobToken: workerToken },
+      once(event: string, listener: () => void) {
+        if (event === "finish") {
+          if (responseFinished) listener();
+          else finishListeners.push(listener);
+        }
+        return this;
+      },
       status(code: number) {
         responseStatus = code;
         return this;
       },
       json(body: Record<string, unknown>) {
         responsePayload = body;
+        if (!responseFinished) {
+          responseFinished = true;
+          for (const listener of finishListeners.splice(0)) {
+            try { listener(); }
+            catch (error) {
+              logger.warn({ jobId, error: error instanceof Error ? error.message : String(error) }, "Exam worker response finish listener failed");
+            }
+          }
+        }
         return this;
       },
     } as unknown as Response;
@@ -125,7 +143,7 @@ async function processNextExamJob(): Promise<void> {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "ساخت آزمون ناموفق بود.";
-    logger.error({ error: message }, "Exam generation worker failed");
+    logger.error({ jobId: claimedJobId, attempt: claimedJobId ? undefined : undefined, error: message }, "Exam generation worker failed");
     // Only the worker holding the current lease may transition the job to failed.
     // A worker that lost its lease must not overwrite the newer worker's status.
     if (claimedJobId && leaseToken) {
