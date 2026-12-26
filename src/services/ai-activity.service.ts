@@ -1,4 +1,4 @@
-export type AIActivityState = "search" | "read" | "files" | "code" | "run" | "data" | "image" | "translate" | "tool";
+export type AIActivityState = "search" | "read" | "files" | "code" | "run" | "data" | "image" | "translate" | "analyze" | "write" | "tool";
 
 export type AIActivityStep = {
   state: AIActivityState;
