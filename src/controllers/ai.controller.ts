@@ -1960,7 +1960,11 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     }
   }
 
-  // Send the answer immediately — do not make the user wait for MongoDB write.
+  // Persist the complete message and its generated files before acknowledging
+  // success. Returning first allowed a fast refresh/navigation to race the
+  // asynchronous MongoDB write and made the artifact disappear from history.
+  await conversation.save();
+
   res.json({
     ok: true,
     reply,
@@ -1972,18 +1976,6 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     conversationId,
     title,
   });
-
-  // The background exam worker awaits persistence before marking its job complete.
-  if (skipExamQueue) {
-    await conversation.save();
-  } else {
-    void conversation.save().catch((err: unknown) => {
-      console.error(
-        "[AI] conversation save failed:",
-        err instanceof Error ? err.message : err,
-      );
-    });
-  }
 }
 
 export async function getAdvisorConversation(_req: Request, res: Response): Promise<void> {
