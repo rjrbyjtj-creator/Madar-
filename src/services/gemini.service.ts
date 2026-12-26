@@ -238,7 +238,7 @@ async function callModel(
         }
         continue;
       }
-      onActivity?.(plannerToolActivity(name));
+      onActivity?.(assistantToolActivity(name, args));
       const executed = await executeAssistantTool(
         name,
         args,
