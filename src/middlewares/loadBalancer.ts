@@ -27,7 +27,8 @@ function forcedBackend(path: string, body: any): "railway" | "render" | null {
   // 2,500-character limit for otherwise valid REPLIK prompts.
   if (path === "/ai/chat" && body?.model === "replik") return "render";
   if (path === "/ai/chat" && body?.attachmentId) return "render";
-  if (path === "/ai/chat" && body?.model === "custom") return "railway";
+  // The Custom AI adapter and CUSTOM_AI_* configuration are hosted on Render.
+  if (path === "/ai/chat" && body?.model === "custom") return "render";
   // CoArena credentials and its provider adapter live on Render only.
   if (path === "/ai/chat" && body?.model === "coarena") return "render";
   // These endpoints exist only on Render. Keep requests on their owning node
