@@ -189,10 +189,31 @@ async function searchDuckDuckGo(query: string, limit: number, parentSignal?: Abo
 }
 
 
+const searchCache = new Map<string, { expiresAt: number; promise: Promise<WebSearchResult[]> }>();
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export async function searchWeb(query: string, maxResults = 6): Promise<WebSearchResult[]> {
   const q = query.trim().slice(0, 400);
   if (!q) throw new Error("A non-empty search query is required.");
   const limit = Math.max(1, Math.min(8, Math.floor(maxResults)));
+  const cacheKey = `${limit}:${q.normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase("fa")}`;
+  const cached = searchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  if (cached) searchCache.delete(cacheKey);
+  if (searchCache.size > 200) {
+    const oldestKey = searchCache.keys().next().value as string | undefined;
+    if (oldestKey) searchCache.delete(oldestKey);
+  }
+
+  const searchPromise = executeSearchWeb(q, limit);
+  searchCache.set(cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, promise: searchPromise });
+  searchPromise.catch(() => {
+    if (searchCache.get(cacheKey)?.promise === searchPromise) searchCache.delete(cacheKey);
+  });
+  return searchPromise;
+}
+
+async function executeSearchWeb(q: string, limit: number): Promise<WebSearchResult[]> {
   const controller = new AbortController();
   const candidates: Array<Promise<{ source: string; results: WebSearchResult[] }>> = [];
 

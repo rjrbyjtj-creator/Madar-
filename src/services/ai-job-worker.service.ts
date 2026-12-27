@@ -5,7 +5,7 @@ import { User } from "../models/User.js";
 import { chatWithAI } from "../controllers/ai.controller.js";
 import { logger } from "../utils/logger.js";
 
-const POLL_INTERVAL_MS = 2_500;
+const POLL_INTERVAL_MS = 1_000;
 const LEASE_STALE_MS = 120_000;
 const HEARTBEAT_INTERVAL_MS = 20_000;
 const MAX_ATTEMPTS = 3;

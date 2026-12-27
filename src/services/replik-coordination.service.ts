@@ -1,6 +1,7 @@
 import type { GeminiMessage } from "./gemini.service.js";
 
 export type ReplikTask = "code" | "math" | "writing" | "research" | "general";
+export type ReplikRequestRoute = "exam" | "search" | "general";
 
 const COMPLEX_REQUEST_PATTERN =
   /(?:مقایسه|تحلیل|بررسی جامع|مرحله.?به.?مرحله|گام.?به.?گام|چندمرحله|استدلال|طراحی.{0,20}(?:معماری|سیستم)|compare|analy[sz]e|step[- ]by[- ]step|pros and cons|in depth|comprehensive)/i;
@@ -18,6 +19,32 @@ export function classifyReplikTask(message: string): ReplikTask {
   if (/(?:سرچ|جست.?وجو|جستجو|بگرد|اینترنت|وب|سایت|منبع|اخبار|خبر|جدیدترین|آخرین|search|browse|latest|research)/i.test(message)) {
     return "research";
   }
+  return "general";
+}
+
+export function classifyReplikRequestRoute(message: string, history = ""): ReplikRequestRoute {
+  const text = String(message || "")
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, " ")
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  const explicitExamCreation =
+    /(?:آزمون|امتحان|برگه\s*(?:امتحان|آزمون|تشریحی|تستی)).{0,40}(?:طراحی\s*(?:کن|بکن|کنی|کنید)|ساختن|ساخت|بساز(?:م|ی|ید)?|تهیه\s*(?:کن|بکن|کنی|کنید)|تولید\s*(?:کن|بکن|کنی|کنید)|آماده\s*(?:کن|بکن|کنی|کنید)|درست\s*کن|ایجاد\s*کن|بگیر)|(?:طراحی\s*(?:کن|بکن|کنی|کنید)|ساختن|ساخت|بساز(?:م|ی|ید)?|تهیه\s*(?:کن|بکن|کنی|کنید)|تولید\s*(?:کن|بکن|کنی|کنید)|آماده\s*(?:کن|بکن|کنی|کنید)|درست\s*کن|ایجاد\s*کن).{0,40}(?:آزمون|امتحان|برگه\s*(?:امتحان|آزمون))/i.test(text);
+  if (explicitExamCreation) return "exam";
+
+  const searchIntent =
+    /(?:سرچ|جست\s*وجو|جستجو|گوگل|اینترنت|وب\s*سایت|سایت|بگرد|دنبال\s*کردن|پیدا\s*کن|آخرین|جدیدترین|اخبار|قیمت|آب\s*و\s*هوا|search|google|look\s*up|browse|latest|current|news|weather)/i.test(text);
+  const examQuestionArtifact =
+    /(?:آزمون|امتحان|برگه\s*(?:امتحان|آزمون|تستی|تشریحی)|نمونه\s*سوال|نمونه\s*سؤال)/i.test(text);
+  const examCreationVerb =
+    /(?:طراحی\s*(?:کن|بکن|کنی|کنید)|ساختن|ساخت|بساز(?:م|ی|ید)?|تهیه\s*(?:کن|بکن|کنی|کنید)|تولید\s*(?:کن|بکن|کنی|کنید)|آماده\s*(?:کن|بکن|کنی|کنید)|درست\s*کن|ایجاد\s*کن|بگیر)/i.test(text);
+  if (examQuestionArtifact && examCreationVerb) return "exam";
+  if (searchIntent && !examCreationVerb) return "search";
+  if (/آزمون|امتحان|برگه\s*(?:امتحان|آزمون)/i.test(history) &&
+      /(?:همون|همان|همین\s*رو|این\s*آزمون|آزمون\s*قبلی|برگه\s*قبلی).{0,40}(?:کلید|پاسخ|جواب|تحلیل)/i.test(text)) return "exam";
   return "general";
 }
 

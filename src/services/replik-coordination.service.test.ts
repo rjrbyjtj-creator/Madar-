@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildReplikReviewMessages,
   classifyReplikTask,
+  classifyReplikRequestRoute,
   shouldReviewReplikAnswer,
 } from "./replik-coordination.service.js";
 
@@ -12,6 +13,14 @@ test("classifies REPLIK tasks for specialist routing", () => {
   assert.equal(classifyReplikTask("این متن را بازنویسی کن"), "writing");
   assert.equal(classifyReplikTask("آخرین اخبار را جستجو کن"), "research");
   assert.equal(classifyReplikTask("سلام"), "general");
+});
+
+test("keeps exam and web-search routes mutually exclusive", () => {
+  assert.equal(classifyReplikRequestRoute("برای من از فصل دینامیک 10 سوال آزمون بساز"), "exam");
+  assert.equal(classifyReplikRequestRoute("آخرین قیمت گوشی را در وب جستجو کن"), "search");
+  assert.equal(classifyReplikRequestRoute("بهترین منابع کنکور را در اینترنت پیدا کن"), "search");
+  assert.equal(classifyReplikRequestRoute("از نتایج جستجو برای ساختن آزمون استفاده کن"), "exam");
+  assert.equal(classifyReplikRequestRoute("سلام و معذرت"), "general");
 });
 
 test("requests a second review for code, math, and complex prompts only", () => {

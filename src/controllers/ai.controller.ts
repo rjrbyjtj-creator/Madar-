@@ -26,6 +26,7 @@ import { formatSearchContext, searchWeb } from "../services/web-search.service.j
 import {
   buildReplikReviewMessages,
   classifyReplikTask,
+  classifyReplikRequestRoute,
   shouldReviewReplikAnswer,
 } from "../services/replik-coordination.service.js";
 
@@ -125,7 +126,7 @@ function isExamGenerationRequest(message: string, previousUserMessages = ""): bo
   );
   if (questionSolvingIntent && !explicitCreationVerb) return false;
   const answerKeyFollowup = hasExamHistory && isDetailedAnswerKeyRequested(current) &&
-    /(?:همون|همان|همینو|همین\\s*رو|این\\s*آزمون|آزمون\\s*قبلی|برگه\\s*قبلی)/i.test(current);
+    /(?:همون|همان|همینو|همین\s*رو|این\s*آزمون|آزمون\s*قبلی|برگه\s*قبلی)/i.test(current);
   return (hasQuestionArtifact && hasCreationIntent) || numberedQuestionRequest || explicitFollowup || answerKeyFollowup;
 }
 function getRequestedExamTotalScore(message: string, previousUserMessages = ""): number {
@@ -1445,7 +1446,10 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     (isPlannerCreateRequest(latestUserMessage) || isPlanDateFollowup);
   // Only previous user turns may carry exam intent forward; assistant prose must not activate exam generation.
   const examIntentContext = history.filter((item) => item.role === "user").slice(-6).map((item) => item.content).join("\n");
-  const examGenerationMode = isExamGenerationRequest(latestUserMessage, examIntentContext);
+  const replikRequestRoute = classifyReplikRequestRoute(latestUserMessage, examIntentContext);
+  const examGenerationMode =
+    replikRequestRoute !== "search" &&
+    isExamGenerationRequest(latestUserMessage, examIntentContext);
 
   // Shared REPLIK web-search gateway. Recognize natural Persian requests consistently
   // and carry an explicit search request into short follow-up turns.
@@ -1460,6 +1464,7 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const shouldSearchInternet =
     !plannerRelevant &&
     !examGenerationMode &&
+    replikRequestRoute === "search" &&
     (isExplicitWebSearchRequest(latestUserMessage) || isSearchFollowup);
   const searchQuery = isSearchFollowup
     ? previousUserTurn + " | پیگیری کاربر: " + latestUserMessage
@@ -1540,25 +1545,28 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const examBankContext = examGenerationMode ? await (async () => {
-    const normalized = normalizeExamIntentText(examPromptMessage);
-    const grade = /(?:پایه\s*)?(?:دهم|10|۱۰)/.test(normalized) ? "10"
-      : /(?:پایه\s*)?(?:یازدهم|11|۱۱)/.test(normalized) ? "11"
-      : /(?:پایه\s*)?(?:دوازدهم|12|۱۲)/.test(normalized) ? "12" : undefined;
-    const subjectAliases: Array<[string, string[]]> = [
-      ["فیزیک", ["فیزیک", "physics"]], ["شیمی", ["شیمی", "chemistry"]],
-      ["زیست‌شناسی", ["زیست", "زیست‌شناسی", "biology"]], ["هندسه", ["هندسه", "geometry"]], ["ریاضی", ["ریاضی", "ریاضیات", "math"]],
-      ["ادبیات", ["ادبیات", "فارسی"]], ["عربی", ["عربی"]], ["زبان انگلیسی", ["انگلیسی", "زبان"]],
-      ["دین و زندگی", ["دینی", "دین و زندگی"]],
-    ];
-    const subject = subjectAliases.find(([, aliases]) => aliases.some(alias => normalized.includes(alias)))?.[0];
-    return retrieveQuestionBankContext({ message: examPromptMessage, subject, grade, limit: 12 });
-  })() : "";
-
-  const studyFilesContext = isStudyFilesRequest(latestUserMessage)
-    ? await buildStudyFilesContext()
-    : undefined;
-  const textbookContext = await retrieveTextbookContext(examPromptMessage, history.slice(-6).map((item) => item.content).join("\n"));
+  const [examBankContext, studyFilesContext, textbookContext] = await Promise.all([
+    examGenerationMode
+      ? (async () => {
+          const normalized = normalizeExamIntentText(examPromptMessage);
+          const grade = /(?:پایه\s*)?(?:دهم|10|۱۰)/.test(normalized) ? "10"
+            : /(?:پایه\s*)?(?:یازدهم|11|۱۱)/.test(normalized) ? "11"
+            : /(?:پایه\s*)?(?:دوازدهم|12|۱۲)/.test(normalized) ? "12" : undefined;
+          const subjectAliases: Array<[string, string[]]> = [
+            ["فیزیک", ["فیزیک", "physics"]], ["شیمی", ["شیمی", "chemistry"]],
+            ["زیست‌شناسی", ["زیست", "زیست‌شناسی", "biology"]], ["هندسه", ["هندسه", "geometry"]], ["ریاضی", ["ریاضی", "ریاضیات", "math"]],
+            ["ادبیات", ["ادبیات", "فارسی"]], ["عربی", ["عربی"]], ["زبان انگلیسی", ["انگلیسی", "زبان"]],
+            ["دین و زندگی", ["دینی", "دین و زندگی"]],
+          ];
+          const subject = subjectAliases.find(([, aliases]) => aliases.some(alias => normalized.includes(alias)))?.[0];
+          return retrieveQuestionBankContext({ message: examPromptMessage, subject, grade, limit: 12 });
+        })()
+      : Promise.resolve(""),
+    isStudyFilesRequest(latestUserMessage)
+      ? buildStudyFilesContext()
+      : Promise.resolve(undefined),
+    retrieveTextbookContext(examPromptMessage, history.slice(-6).map((item) => item.content).join("\n")),
+  ]);
   const examKnowledgeContext = examGenerationMode && textbookContext ? textbookContext.slice(0, 7000) : textbookContext;
   const availableFilesContext = [studyFilesContext, examKnowledgeContext, examBankContext].filter(Boolean).join("\n\n") || undefined;
   // The planner context loader performs a real database read before the model runs.
