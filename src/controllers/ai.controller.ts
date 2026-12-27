@@ -16,6 +16,7 @@ import { generateGeminiReply, uploadGeminiFile, GEMINI_MODEL_IDS, type GeminiMes
 import { generateGroqReply, GROQ_MODEL_IDS } from "../services/groq.service.js";
 import { generateCloudflareReply, CLOUDFLARE_MODEL_IDS } from "../services/cloudflare.service.js";
 import { generateCoarenaReply } from "../services/coarena.service.js";
+import { generateCustomOpenAIReply } from "../services/custom-openai.service.js";
 import { getTextbookPdfAttachment, retrieveTextbookContext } from "../services/textbook-knowledge.service.js";
 import { renderExamPaperHtml, renderExamAnswerKeyHtml } from "../services/exam-paper-template.service.js";
 import { physicsDiagramSchema, renderPhysicsDiagram } from "../services/physics-diagram.service.js";
@@ -39,7 +40,7 @@ const chatSchema = z.object({
   conversationId: z.string().nullable().optional(),
   activityId: z.string().trim().min(1).max(64).optional(),
   attachmentId: z.string().optional(),
-  model: z.enum(["replik", "gemini", "groq", "grok", "cloudflare", "coarena"]).optional(),
+  model: z.enum(["replik", "gemini", "groq", "grok", "cloudflare", "coarena", "custom"]).optional(),
   modelId: z.string().optional(),
   // Allow longer single-turn prompts; request body size remains bounded by Express JSON parser.
   message: z.string().trim().min(1).max(50000).optional(),
@@ -1593,6 +1594,10 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
   const exactTodayRead = user.role === "student" &&
     isExactTodayPlanReadRequest(latestUserMessage);
   const isReplikMode = parsed.data.model === "replik";
+  const isCustomMode = parsed.data.model === "custom";
+  if (isCustomMode && (parsed.data.attachmentId || parsed.data.screenFrame || conversation.documents?.length)) {
+    throw new AppError(400, "CUSTOM_AI_TEXT_ONLY", "مدل سفارشی فعلاً فقط از پیام متنی پشتیبانی می‌کند؛ برای فایل، PDF یا اشتراک صفحه Gemini را انتخاب کن.");
+  }
   const replikExamProviderOrder = examGenerationMode && isReplikMode ? getExamProviderOrder(examPromptMessage) : undefined;
   const requiresGeminiForInput = Boolean(
     parsed.data.attachmentId || parsed.data.screenFrame || parsed.data.orbitActionMode || conversation.documents?.length
@@ -1838,6 +1843,8 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
             requestedExamQuestionCount,
             requestedExamTotalScore,
           )
+      : isCustomMode
+        ? await generateCustomOpenAIReply(aiMessages, aiStudentContext, parsed.data.modelId)
       : isReplikMode
         ? await (async () => {
             const needsGeminiOnly = Boolean(
