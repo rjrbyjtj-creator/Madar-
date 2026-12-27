@@ -71,7 +71,7 @@ export async function getAIModelStatus(_req: Request, res: Response): Promise<vo
     }}),
     inspectProvider({ id: "cloudflare", name: "Cloudflare Workers AI", configured: Boolean(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID), models: CLOUDFLARE_MODEL_IDS, check: async () => probe("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID) + "/ai/models/search?per_page=1", { Authorization: "Bearer " + env.CLOUDFLARE_API_TOKEN }) }),
     inspectProvider({ id: "custom", name: "9Router / Custom AI", configured: Boolean(env.CUSTOM_AI_BASE_URL.trim() && env.CUSTOM_AI_API_KEY.trim()), models: [env.CUSTOM_AI_MODEL], check: async () => {
-      const base = env.CUSTOM_AI_BASE_URL.trim().replace(/\\/+$/, "");
+      const base = env.CUSTOM_AI_BASE_URL.trim().replace(/\/+$/, "");
       const url = base.endsWith("/models") ? base : base + "/models";
       return probe(url, { Authorization: "Bearer " + env.CUSTOM_AI_API_KEY });
     }}),
