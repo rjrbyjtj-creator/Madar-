@@ -8,7 +8,7 @@ import {
   CHAT_FORMATTING_INSTRUCTION,
 } from "./assistant-tools.service.js";
 import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
-import { plannerToolActivity, type AIActivityStep } from "./ai-activity.service.js";
+import { assistantToolActivity, type AIActivityStep } from "./ai-activity.service.js";
 
 export const CLOUDFLARE_MODEL_IDS = [
   "@cf/zai-org/glm-4.7-flash",
@@ -205,7 +205,7 @@ export async function generateCloudflareReply(
         let args: unknown = {};
         try { args = JSON.parse(call.function.arguments || "{}"); }
         catch { args = {}; }
-        student.onActivity?.(plannerToolActivity(call.function.name));
+        student.onActivity?.(assistantToolActivity(call.function.name, args));
         const executed = await executeAssistantTool(
           call.function.name,
           args,

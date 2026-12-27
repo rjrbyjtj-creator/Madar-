@@ -1479,7 +1479,12 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
       });
       const webResults = await searchWeb(searchQuery, 6);
       webSearchSucceeded = webResults.length > 0;
-      if (webResults.length) reportAIActivity({ state: "read", label: "یه چیزایی پیدا کردم، دارم " + webResults.length + " تا نتیجه رو می‌خونم" });
+      if (webResults.length) {
+        reportAIActivity({
+          state: "read",
+          label: "در حال بررسی " + webResults.length + " نتیجهٔ جست‌وجو",
+        });
+      }
       webSearchContext = [
         "دستور قطعی برای این نوبت: کاربر درخواست جست‌وجوی وب کرده است. جست‌وجو توسط درگاه مشترک REPLIK انجام شده؛ پاسخ را بر پایه نتایج زیر بنویس، لینک منابع مرتبط را ذکر کن و تاریخ/تازگی اطلاعات را در نظر بگیر.",
         formatSearchContext(searchQuery, webResults),
@@ -1707,8 +1712,6 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     });
   }
 
-  reportAIActivity({ state: "analyze", label: "در حال تحلیل درخواست و یکپارچه‌سازی اطلاعات مرتبط" });
-
   const aiStudentContext = {
     name: user.name,
     role: user.role,
@@ -1813,8 +1816,6 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     }
     return generateGeminiReply(messages, providerContext, selectedGeminiModelId as typeof GEMINI_MODEL_IDS[number]);
   };
-
-  reportAIActivity({ state: "write", label: "در حال تولید پاسخ با مدل هوش مصنوعی انتخاب‌شده" });
 
   const aiResult = examSourceMissing
     ? { text: JSON.stringify({ clarification: examSourceClarification }), planProposal: undefined, planDeletionProposal: undefined }
