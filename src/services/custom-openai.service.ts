@@ -23,7 +23,7 @@ export async function generateCustomOpenAIReply(
   messages: GeminiMessage[],
   context: CustomAIContext,
   requestedModelId?: string,
-): Promise<{ text: string }> {
+): Promise<{ text: string; planProposal?: undefined; planDeletionProposal?: undefined }> {
   const baseUrl = env.CUSTOM_AI_BASE_URL.trim();
   const apiKey = env.CUSTOM_AI_API_KEY.trim();
   if (!baseUrl || !apiKey) {
