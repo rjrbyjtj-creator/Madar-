@@ -5,6 +5,7 @@ import {
   executeAssistantTool,
   getAssistantToolDeclarations,
   ASSISTANT_TOOL_INSTRUCTION,
+  CHAT_FORMATTING_INSTRUCTION,
 } from "./assistant-tools.service.js";
 import type { PlannerProposal, PlannerDeletionProposal } from "./planner-tools.service.js";
 import { assistantToolActivity, type AIActivityStep } from "./ai-activity.service.js";
@@ -176,6 +177,7 @@ export async function generateGroqReply(
     studentProfileContext?: string;
     requestDeadlineMs?: number;
     plannerToolsEnabled?: boolean;
+    toolsEnabled?: boolean;
     webSearchToolEnabled?: boolean;
     onActivity?: (step: AIActivityStep) => void;
   },
@@ -207,8 +209,9 @@ export async function generateGroqReply(
 
   const system = [
     SYSTEM_INSTRUCTION,
-    student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
-    plannerRules,
+    student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : CHAT_FORMATTING_INSTRUCTION,
+    student.toolsEnabled === false || student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? "" : ASSISTANT_TOOL_INSTRUCTION,
+    student.toolsEnabled === false ? "" : plannerRules,
     student.studentProfileContext?.slice(0, 4200) ?? "",
     student.plannerContext?.slice(0, 1600) ?? "",
     student.availableFilesContext?.slice(0, 2400) ?? "",
@@ -233,7 +236,7 @@ export async function generateGroqReply(
   let examTokenRetryUsed = false;
   const latestUserText = normalized[normalized.length - 1]?.content ?? "";
   const plannerToolIntent = /(?:برنامه|پلن|زمان.?بندی).{0,35}(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت|برنامه.?ریزی)|(?:بساز|تنظیم|تغییر|حذف|نمایش|بخوان|بررسی|ثبت).{0,35}(?:برنامه|پلن)/i.test(latestUserText);
-  const tools = toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode, student.webSearchToolEnabled !== false);
+  const tools = student.toolsEnabled === false ? [] : toolDefinitions(Boolean(student.userId && student.plannerToolsEnabled && plannerToolIntent), !examToolMode, student.webSearchToolEnabled !== false);
 
   try {
     for (let round = 0; round < 5; round += 1) {
@@ -242,9 +245,9 @@ export async function generateGroqReply(
         temperature: student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? 0.2 : 0.6,
         // Keep ordinary chats below Groq's smaller per-minute token budgets.
         // Long-form exam generation retains its larger output allowance.
-        max_completion_tokens: examToolMode ? (examTokenRetryUsed ? 32768 : 16384) : student.articleWriterContext ? 1024 : 512,
+        max_completion_tokens: examToolMode ? (examTokenRetryUsed ? 32768 : 16384) : student.toolsEnabled === false ? 2048 : student.articleWriterContext ? 1024 : 512,
         ...(student.articleWriterContext?.includes("حالت طراحی آزمون تشریحی فعال است") ? { response_format: { type: "json_object" } } : {}),
-        tools, tool_choice: "auto", parallel_tool_calls: false,
+        ...(tools.length ? { tools, tool_choice: "auto", parallel_tool_calls: false } : {}),
       }, student.requestDeadlineMs);
 
       if (!response.ok) {
@@ -278,6 +281,9 @@ export async function generateGroqReply(
       }
       const message = data.choices?.[0]?.message;
       const calls = message?.tool_calls ?? [];
+      if (calls.length && student.toolsEnabled === false) {
+        throw new AppError(502, "GROQ_UNEXPECTED_TOOL_CALL", "مدل بازبین در حالی‌که ابزارها غیرفعال بودند درخواست ابزار کرد.");
+      }
       if (!calls.length) {
         const text = typeof message?.content === "string" ? message.content.trim() : "";
         if (!text && !proposal && !deletionProposal) throw new AppError(502, "GROQ_EMPTY_RESPONSE", "مدل Groq پاسخ متنی برنگرداند.");
