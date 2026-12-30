@@ -505,6 +505,22 @@ async function generateExamStageWithRetryForProvider(
     throw new Error(stageLabel + " ناقص بود و زمان کافی برای بازتولید باقی نمانده است.");
   }
 
+  // Gemini may return 503 during short capacity spikes. An immediate retry
+  // often hits the same overloaded model pool; pause briefly before retrying.
+  const transientStatus = firstError instanceof AppError ? firstError.status : 0;
+  if (transientStatus === 503) {
+    const delayMs = Math.min(5_000, Math.max(0, remainingMs - 45_000));
+    if (delayMs > 0) {
+      console.warn("[EXAM_PIPELINE] backing off before transient Gemini retry", {
+        stage: stageLabel,
+        provider,
+        modelId,
+        delayMs,
+        status: transientStatus,
+      });
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
   console.warn("[EXAM_PIPELINE] retrying incomplete/transient stage once", {
     stage: stageLabel,
     chars: first?.text.trim().length ?? 0,
